@@ -38,7 +38,11 @@ Une appli web fermée ne peut pas vérifier les trains de façon fiable, donc si
 
 Chaque téléphone se fait reconnaître par un secret aléatoire dont le serveur ne garde que l'empreinte (SHA-256). L'entrée est supprimée quand toutes les alertes sont coupées, quand l'abonnement expire, ou après 90 jours sans ouverture de l'appli ni notification. Le contenu des notifications est chiffré de bout en bout entre le serveur et le téléphone (Web Push).
 
-L'accès n'est pas limité : sur Internet, prévoir une limite de débit dans le reverse proxy.
+## Sur Internet
+
+L'API est ouverte à tous. L'appli est prévue pour passer par un tunnel Cloudflare : aucun port à ouvrir, et l'en-tête `CF-Connecting-IP` sert à limiter les inscriptions à 20 nouveaux téléphones par heure et par connexion (500 téléphones en tout). Ajouter une règle de limitation de débit sur `/api/` dans Cloudflare. Cloudflare déchiffre le trafic : il voit les gares demandées et ce que le téléphone envoie au serveur.
+
+Les horaires sont gardés en mémoire sous forme compacte : compter environ 150 Mo.
 
 `GET /healthz` répond 200 une fois les horaires chargés.
 
