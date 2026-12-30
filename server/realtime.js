@@ -1,0 +1,110 @@
+// Temps réel SNCF (GTFS-RT, toute la France) : retards et suppressions, plus les messages d'info trafic.
+import bindings from 'gtfs-realtime-bindings';
+import { uicOf } from './gtfs.js';
+import { MIN } from './time.js';
+
+const { FeedMessage } = bindings.transit_realtime;
+const BASE = 'https://proxy.transport.data.gouv.fr/resource/';
+export const TRIP_UPDATES_URL = BASE + 'sncf-gtfs-rt-trip-updates';
+export const ALERTS_URL = BASE + 'sncf-gtfs-rt-service-alerts';
+
+const TRIP = { ADDED: 1, CANCELED: 3, DELETED: 7 };
+const SKIPPED = 1;
+const CACHE = MIN;        // au plus un appel par minute, quel que soit le nombre d'écrans ouverts
+const MAX_AGE = 10 * MIN; // au-delà, on n'affirme plus rien sur l'état des trains
+
+export const numOf = (tripId) => /^OCESN(\d+)/.exec(tripId || '')?.[1] ?? null;
+const ms = (ev) => (ev?.time ? Number(ev.time) * 1000 : null);
+
+export function decodeTrips(buf) {
+  const feed = FeedMessage.decode(buf);
+  const updates = new Map();
+  for (const { tripUpdate: u } of feed.entity) {
+    if (!u) continue;
+    const rel = u.trip.scheduleRelationship;
+    updates.set(`${u.trip.tripId}|${u.trip.startDate}`, {
+      id: u.trip.tripId, date: u.trip.startDate,
+      added: rel === TRIP.ADDED, cancelled: rel === TRIP.CANCELED || rel === TRIP.DELETED,
+      stops: u.stopTimeUpdate.map((s) => ({
+        uic: uicOf(s.stopId), dep: ms(s.departure), arr: ms(s.arrival), skipped: s.scheduleRelationship === SKIPPED,
+      })),
+    });
+  }
+  return { updates, at: Number(feed.header.timestamp) * 1000 };
+}
+
+const ENTITIES = { nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+const plain = (html) => html.replace(/<[^>]*>/g, ' ')
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+  .replace(/&(\w+);/g, (m, n) => ENTITIES[n] ?? m).replace(/\s+/g, ' ').trim();
+const french = (t) => plain((t?.translation.find((x) => x.language === 'fr') ?? t?.translation[0])?.text ?? '');
+
+export function decodeAlerts(buf) {
+  const byNum = new Map();
+  for (const { alert: a } of FeedMessage.decode(buf).entity) {
+    if (!a) continue;
+    const item = { header: french(a.headerText), text: french(a.descriptionText) };
+    for (const num of new Set(a.informedEntity.map((i) => numOf(i.trip?.tripId)))) {
+      if (!num) continue;
+      if (!byNum.has(num)) byNum.set(num, []);
+      byNum.get(num).push(item);
+    }
+  }
+  return byNum;
+}
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Ce que l'info trafic dit d'un train un jour donné.
+ * Les TER annoncent « <cause> : Votre TER du 31/12 sera supprimé », parfois dès la veille.
+ */
+export function readAlerts(alerts, date, isToday) {
+  const ddmm = `${date.slice(6, 8)}/${date.slice(4, 6)}`;
+  const out = { cancelled: false, cause: null };
+  for (const { header, text } of alerts ?? []) {
+    const m = /^(.*?)\s*:\s*Votre (?:TER|train) du (\d\d\/\d\d)\s+(.*)$/i.exec(header);
+    if (m) {
+      if (m[2] !== ddmm) continue;
+      if (/supprim/i.test(m[3]) && !/partiel/i.test(m[3])) out.cancelled = true;
+      if (m[1]) out.cause = m[1];
+    } else if (isToday && !out.cause) {
+      const c = /Cause\s*:\s*([^.]+)/i.exec(text);
+      if (c) out.cause = c[1].trim();
+    }
+  }
+  if (out.cause) out.cause = cap(out.cause.length > 70 ? out.cause.slice(0, 69).trimEnd() + '…' : out.cause);
+  return out;
+}
+
+export class Realtime {
+  #data = { updates: new Map(), alerts: new Map(), at: 0 };
+  #checked = 0;
+  #pending = null;
+
+  async #fetch(url) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async #refresh() {
+    const [trips, alerts] = await Promise.allSettled([
+      this.#fetch(TRIP_UPDATES_URL).then(decodeTrips), this.#fetch(ALERTS_URL).then(decodeAlerts),
+    ]);
+    if (trips.status === 'fulfilled') Object.assign(this.#data, trips.value);
+    else console.warn('Temps réel indisponible :', trips.reason.message);
+    if (alerts.status === 'fulfilled') this.#data.alerts = alerts.value;
+    else console.warn('Info trafic indisponible :', alerts.reason.message);
+    this.#checked = Date.now();
+  }
+
+  /** {updates, alerts, at, fresh}. Ne lève jamais : `fresh` est faux si le flux ne répond plus. */
+  async get() {
+    if (Date.now() - this.#checked > CACHE) {
+      this.#pending ??= this.#refresh().finally(() => { this.#pending = null; });
+      await this.#pending;
+    }
+    return { ...this.#data, fresh: Date.now() - this.#data.at < MAX_AGE };
+  }
+}

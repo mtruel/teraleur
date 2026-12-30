@@ -1,0 +1,17 @@
+{
+  "name": "terraleur",
+  "version": "0.1.0",
+  "description": "Suivi d'un trajet TER quotidien, avec notifications push (PWA + petit serveur maison)",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "gtfs-realtime-bindings": "^2.2.0",
+    "web-push": "^4.0.0",
+    "yauzl": "^3.4.0"
+  }
+}
