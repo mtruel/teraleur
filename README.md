@@ -6,6 +6,7 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
 - **Trajet** : tous les trains autour de l'horaire habituel, et le meilleur choix si ça coince
   (le train encore attrapable qui arrive au plus près de l'heure habituelle).
+- **Pause** : « Pas demain » coupe les alertes d'un train pour un seul jour ; elles reprennent seules ensuite.
 - **Notifications** : une par événement. À l'heure, retard, suppression, retour à la normale, et la veille à partir de 18 h si le train de demain est supprimé.
 
 ## Lancer
@@ -33,7 +34,7 @@ Pas de compte ni de code. Les trajets, le temps jusqu'à la gare et les réglage
 Une appli web fermée ne peut pas vérifier les trains de façon fiable, donc si les notifications sont activées le serveur garde, par téléphone :
 
 - l'adresse d'envoi donnée par le navigateur ;
-- pour chaque trajet : les deux gares, l'heure du train, et quand prévenir (types d'alerte, délai, jours, pause) ;
+- pour chaque trajet : les deux gares, l'heure du train, et quand prévenir (types d'alerte, délai, jours, pause, jours sautés) ;
 - ce qui a déjà été signalé, pour ne pas le répéter.
 
 Chaque téléphone se fait reconnaître par un secret aléatoire dont le serveur ne garde que l'empreinte (SHA-256). L'entrée est supprimée quand toutes les alertes sont coupées, quand l'abonnement expire, ou après 90 jours sans ouverture de l'appli ni notification. Le contenu des notifications est chiffré de bout en bout entre le serveur et le téléphone (Web Push).

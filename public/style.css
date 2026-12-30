@@ -53,7 +53,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .steps { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); } .steps svg.i { width: 17px; height: 17px; }
 .foot .arr { margin-left: auto; font-weight: 600; }
 .btn { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 14px; border: 1px solid var(--line-strong); background: transparent; font-weight: 600; width: 100%; padding: 0 16px; }
-.btn.primary { background: var(--fg); color: var(--on-fg); border: none; } .btn.tall { min-height: 56px; font-size: 17px; border-radius: 16px; } .btn.bare { border: none; }
+.btn.primary { background: var(--fg); color: var(--on-fg); border: none; } .btn.tall { min-height: 56px; font-size: 17px; border-radius: 16px; } .btn.bare { border: none; gap: 8px; }
 .btn:disabled { opacity: .45; cursor: default; }
 .best-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--ok-bg); color: var(--ok); flex-wrap: wrap; }
 .mini { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px 14px 20px; display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }

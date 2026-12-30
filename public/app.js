@@ -1,4 +1,5 @@
-import { MARGIN, currentView, viewJson } from './trips.js';
+import { addDays, dayOf, weekday } from './time.js';
+import { MARGIN, currentView, isPaused, viewJson } from './trips.js';
 
 const svg = (d, extra = '') => `<svg class="i" viewBox="0 0 24 24" ${extra || 'aria-hidden="true"'}>${d}</svg>`;
 const label = (t) => `role="img" aria-label="${t}"`;
@@ -183,7 +184,27 @@ function pill(v, big) {
   return `<span class="${c}">${big && !f.gone ? ICON[v.state] : ''}${text}</span>`;
 }
 const vehicle = (t) => `${t.mode === 'car' ? 'Car' : 'TER'} ${esc(t.num)}`;
-const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '');
+const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '') + (v && !v.gone && isPaused(t.notif, v.day) ? ' · en pause' : '');
+
+/** Les 3 prochains jours où ce train peut être mis en pause, comme on saute une sonnerie de réveil. */
+function snoozeDays(t, v) {
+  const n = t.notif, today = dayOf(Date.now());
+  if (!v || !allowed() || !(n.before || n.ontime || n.veille)) return [];
+  return Array.from({ length: 8 }, (_, i) => addDays(v.day, i + (v.gone ? 1 : 0)))
+    .filter((d) => n.days[weekday(d)] && !isPaused({ pauseUntil: n.pauseUntil }, d)).slice(0, 3)
+    .map((d) => ({ day: d, off: !!n.skip?.includes(d), name: d === today ? 'aujourd’hui' : d === addDays(today, 1) ? 'demain' : DAYS[weekday(d)] }));
+}
+const snoozeAttrs = (t, d) => `data-act="snooze" data-id="${t.id}" data-v="${d.day}"`;
+
+function snoozeButton(t, v) {
+  const [d] = snoozeDays(t, v);
+  return d ? `<button class="btn bare" ${snoozeAttrs(t, d)}>${ICON.pause}${d.off ? `En pause ${d.name} · Reprendre` : `Pas ${d.name}`}</button>` : '';
+}
+
+function snoozeBox(t, v) {
+  const days = snoozeDays(t, v);
+  return days.length ? `<div class="box"><span class="semi">Pas d’alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div></div>` : '';
+}
 
 function bigCard(t, v) {
   const f = v.fav, b = v.best, s = f.gone ? 'gone' : v.state;
@@ -200,7 +221,7 @@ function bigCard(t, v) {
     if (v.faster && (s === 'warn' || s === 'gone')) h += `<div class="best-line"><span>${s === 'gone' ? 'Prochain' : 'Plus rapide'} : <strong>${b.dep}</strong></span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>`;
   }
   const alt = s === 'warn' || s === 'bad';
-  return `${h}<button class="btn ${alt ? 'primary' : ''}" data-go="trip/${t.id}">${alt ? 'Alternatives' : 'Autres trains'}</button></section>`;
+  return `${h}<button class="btn ${alt ? 'primary' : ''}" data-go="trip/${t.id}">${alt ? 'Alternatives' : 'Autres trains'}</button>${snoozeButton(t, v)}</section>`;
 }
 
 function miniCard(t, v) {
@@ -236,7 +257,7 @@ function viewTrip(t) {
     const mid = t.cancelled || t.gone ? '' : t.late ? 'Trop tard' : `Pars ${t.leave}`;
     return `<div class="tr ${cls}" role="listitem"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.plan}</span>` : ''}<b>${t.fav ? '<span aria-label="Ton train">★</span> ' : ''}${t.dep}</b></div><span class="muted small">→ ${t.arr}${t.mode === 'car' ? ' · car' : ''}</span></div><span class="c2">${mid}</span>${status(t)}</div>`;
   }).join('') + '</div>';
-  return h;
+  return h + snoozeBox(t, v);
 }
 
 function status(t) {
@@ -356,8 +377,8 @@ window.addEventListener('hashchange', () => {
   render(); window.scrollTo(0, 0);
 });
 
-async function saveNotif(change) {
-  const [, id] = location.hash.slice(1).split('/'), next = structuredClone(config);
+async function saveNotif(change, id = location.hash.slice(1).split('/')[1]) {
+  const next = structuredClone(config);
   change((next.trips.find((t) => t.id === id) ?? next.trips[0]).notif);
   config = next; save('config', config); render();
   try { await syncPush(); }
@@ -373,6 +394,10 @@ const ACTIONS = {
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),
   day: (d) => saveNotif((n) => { n.days[+d.v] = !n.days[+d.v]; }),
   pause: () => saveNotif((n) => { n.pauseUntil = n.pauseUntil ? null : inDays(7); }),
+  snooze: (d) => saveNotif((n) => {
+    const skip = (n.skip ?? []).filter((x) => x >= dayOf(Date.now())); // les jours passés ne servent plus
+    n.skip = skip.includes(d.v) ? skip.filter((x) => x !== d.v) : [...skip, d.v];
+  }, d.id),
   push: async () => { await enablePush(); render(); flash('Notifications activées'); },
   test: async () => { await call('POST', 'watch/test'); },
   install: async () => { await installPrompt.prompt(); installPrompt = null; render(); },

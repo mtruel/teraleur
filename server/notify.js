@@ -1,10 +1,11 @@
 // Décide quoi signaler, et quand. Le texte est écrit par le téléphone (public/message.js).
 // Une par événement, jamais de notification permanente.
 import { MIN, addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
+import { isPaused } from '../public/trips.js';
 
 const VEILLE = [18, 21]; // la suppression peut n'être annoncée qu'en soirée : on vérifie jusqu'à 21 h
 
-const activeOn = (trip, day) => trip.notif.days[weekday(day)] && !(trip.notif.pauseUntil && day <= trip.notif.pauseUntil.replaceAll('-', ''));
+const activeOn = (trip, day) => trip.notif.days[weekday(day)] && !isPaused(trip.notif, day);
 
 /** Jour à surveiller maintenant pour ce trajet, ou null (évite d'interroger la SNCF pour rien). */
 export function watch(trip, now) {
