@@ -195,7 +195,7 @@ const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}
 /** Les 3 prochains jours où ce train peut être mis en pause, comme on saute une sonnerie de réveil. */
 function snoozeDays(t, v) {
   const n = t.notif, today = dayOf(Date.now());
-  if (!v || !allowed() || !(n.before || n.ontime || n.veille)) return [];
+  if (!v || !(n.before || n.ontime || n.veille)) return [];
   return Array.from({ length: 8 }, (_, i) => addDays(v.day, i + (v.gone ? 1 : 0)))
     .filter((d) => n.days[weekday(d)] && !isPaused({ pauseUntil: n.pauseUntil }, d)).slice(0, 3)
     .map((d) => ({ day: d, off: !!n.skip?.includes(d), name: d === today ? 'aujourd’hui' : d === addDays(today, 1) ? 'demain' : DAYS[weekday(d)] }));
@@ -210,12 +210,14 @@ const UNTIL = '<button class="btn bare" data-act="until">Plutôt jusqu’au…</
 
 function snoozeButton(t, v) {
   const [d] = snoozeDays(t, v), until = longPause(t.notif);
+  // Sans notifications il n'y a rien à mettre en pause : proposer d'abord de les activer.
+  if (!allowed()) return `<button class="btn bare" data-act="push">${ICON.bell}Activer les alertes</button>`;
   if (until) return resumeButton(until, 'Jusqu’au');
   return d ? `<div><button class="btn bare" ${snoozeAttrs(t, d)}>${ICON.pause}${d.off ? `En pause ${d.name} · Reprendre` : `Pas ${d.name}`}</button>${d.off ? UNTIL : ''}</div>` : '';
 }
 
 function snoozeBox(t, v) {
-  const days = snoozeDays(t, v), until = longPause(t.notif);
+  const days = allowed() ? snoozeDays(t, v) : [], until = longPause(t.notif);
   if (until) return resumeButton(until, 'En pause jusqu’au');
   return days.length ? `<div class="box"><span class="semi">Pas d’alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div>${days.some((d) => d.off) ? UNTIL : ''}</div>` : '';
 }
