@@ -1,7 +1,8 @@
-# Terraleur
+# TERaleur
 
 Suit un trajet TER quotidien et prévient par notification en cas de retard ou de suppression.
 C'est une appli web installable sur Android (PWA), avec un petit serveur Node à héberger chez soi.
+Le dépôt, l'image Docker et le conteneur gardent leur nom d'origine, `terraleur`.
 
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
 - **Trajet** : tous les trains de la journée, ouverts sur le tien, y compris ceux déjà passés avec leur retard ou leur suppression, et le meilleur choix si ça coince

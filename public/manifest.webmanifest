@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Trajets TER",
-  "short_name": "Trajets",
+  "name": "TERaleur",
+  "short_name": "TERaleur",
   "description": "Ton TER quotidien, et une notification quand ça coince.",
   "lang": "fr",
   "start_url": "/",
