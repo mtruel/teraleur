@@ -7,6 +7,7 @@ const FAV_TOLERANCE = 5 * MIN;    // un horaire décalé de quelques minutes res
 const AFTER = 60 * MIN;           // on garde le trajet du jour affiché 1 h après le départ
 const STALE = 10 * MIN;           // au-delà, une copie ne permet plus d'affirmer « à l'heure »
 const WINDOW = [-75 * MIN, 120 * MIN];
+const CHANGE_COST = 5 * MIN;      // à arrivée presque égale, un direct vaut mieux qu'un changement
 
 const stateOf = (f) => (f.cancelled ? 'bad' : f.delay > 0 ? 'warn' : f.live ? 'ok' : 'plan');
 
@@ -19,25 +20,28 @@ export function favDay(favMin, list, day, now) {
   list = list.map((t) => ({ ...t, gone: !t.cancelled && t.dep <= now }));
   let fav = null;
   for (const t of list) {
+    if (t.via) continue; // « ton train » est toujours un direct
     const gap = Math.abs(t.plan - target);
     if (gap <= FAV_TOLERANCE && (!fav || gap < Math.abs(fav.plan - target))) fav = t;
   }
   if (!fav) {
     // Pas de train à cette heure ce jour-là (jour férié, travaux, grève intégrée au plan).
-    const ride = list.length ? Math.min(...list.map((t) => t.planArr - t.plan)) : 0;
+    const rides = list.filter((t) => !t.via).map((t) => t.planArr - t.plan), ride = rides.length ? Math.min(...rides) : 0;
     fav = { num: '', mode: 'train', plan: target, planArr: target + ride, dep: target, arr: target + ride, delay: 0, cancelled: true, absent: true, live: false, cause: null, gone: false };
     list.push(fav);
   }
-  const trains = list.filter((t) => t.plan >= fav.plan + WINDOW[0] && t.plan <= fav.plan + WINDOW[1]).sort((a, b) => a.dep - b.dep);
+  // Heures réelles : un train prévu bien plus tôt mais très en retard est encore là, et peut servir.
+  const trains = list.filter((t) => t.dep >= fav.plan + WINDOW[0] && t.plan <= fav.dep + WINDOW[1]).sort((a, b) => a.dep - b.dep);
   return { day, fav, trains, state: stateOf(fav) };
 }
 
 /** Meilleur choix : parmi les trains encore attrapables, celui qui arrive au plus près de l'heure habituelle. */
 export function pickBest(trains, planArr, trip, now) {
+  const cost = (t) => Math.abs(t.arr - planArr) + (t.via ? CHANGE_COST : 0);
   let best = null;
   for (const t of trains) {
     if (t.cancelled || t.dep <= now || leaveAt(t.dep, trip) < now) continue;
-    if (!best || Math.abs(t.arr - planArr) < Math.abs(best.arr - planArr)) best = t;
+    if (!best || cost(t) < cost(best)) best = t;
   }
   return best;
 }
@@ -78,6 +82,7 @@ const trainJson = (t) => ({
   num: t.num, mode: t.mode, plan: hhmm(t.plan), planArr: hhmm(t.planArr), dep: hhmm(t.dep), arr: hhmm(t.arr),
   leave: hhmm(t.leave), door: hhmm(t.door), planLeave: hhmm(t.leave - (t.dep - t.plan)), delay: t.delay,
   cancelled: t.cancelled, absent: !!t.absent, live: t.live, cause: t.cause, fav: t.fav, gone: t.gone, late: t.late,
+  via: t.via && { name: t.via.name, arr: hhmm(t.via.arr), dep: hhmm(t.via.dep), wait: Math.floor(t.via.dep / MIN) - Math.floor(t.via.arr / MIN) },
 });
 
 export function viewJson(v, now) {

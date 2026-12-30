@@ -5,7 +5,9 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
 
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
 - **Trajet** : tous les trains autour de l'horaire habituel, et le meilleur choix si ça coince
-  (le train encore attrapable qui arrive au plus près de l'heure habituelle).
+  (le train encore attrapable qui arrive au plus près de l'heure habituelle). Les trajets avec un changement
+  sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec 3 min au moins pour changer.
+  Tout est calculé sur les heures réelles, retards compris.
 - **Notifications** : une par événement. À l'heure, retard, suppression, retour à la normale, et la veille à partir de 18 h si le train de demain est supprimé.
 
 ## Lancer
