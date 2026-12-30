@@ -8,7 +8,7 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
   (le train encore attrapable qui arrive au plus près de l'heure habituelle). Les trajets avec un changement
   sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec le temps de changer (3 min, réglable).
   Tout est calculé sur les heures réelles, retards compris.
-- **Chercher un autre trajet** : les prochains trains entre deux gares, maintenant ou à partir d'une heure choisie,
+- **Trajet ponctuel** : les prochains trains entre deux gares, maintenant ou à partir d'une heure choisie,
   retards et changements compris. Seule la dernière recherche est retenue, sur le téléphone.
 - **Pause** : en haut des réglages, coupe toutes les alertes jusqu'à demain ou jusqu'à une date choisie, incluse.
 - **Correspondances** : autorisées ou non, dans la configuration, les réglages et la recherche ponctuelle. Un trajet habituel peut

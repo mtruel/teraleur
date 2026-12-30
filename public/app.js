@@ -250,7 +250,7 @@ function viewHome() {
     const t = tripOf(id);
     h += !view ? `<section class="card"><span class="dir">${esc(t.label)}</span>Aucun horaire trouvé pour les prochains jours.</section>` : i === 0 ? bigCard(t, view) : miniCard(t, view);
   });
-  h += '<button class="btn" data-go="search">Chercher un autre trajet</button>';
+  h += '<button class="btn" data-go="search">Trajet ponctuel</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
   return h;
 }
@@ -358,7 +358,7 @@ const stationFields = (stations) => `<div class="fields"><div>${['Départ', 'Arr
 function viewSearch() {
   if (!search) openSearch();
   const { stations, at, direct } = search;
-  return `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">Chercher un trajet</h2></div>
+  return `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">Trajet ponctuel</h2></div>
     ${stationFields(stations)}
     ${allowChanges(direct)}
     <div class="chips"><button class="chip" aria-pressed="${at === null}" data-act="search-now">Maintenant</button><button class="chip" aria-pressed="${at !== null}" data-act="search-later">À une heure</button>${at === null ? '' : `<input type="time" aria-label="Partir à partir de" value="${hhmm(at)}" data-act="search-time">`}</div>
