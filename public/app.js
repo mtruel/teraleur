@@ -1,6 +1,6 @@
 import { nextAt, nextRides } from './search.js';
-import { addDays, dayOf, hhmm, weekday } from './time.js';
-import { CHANGE, MARGIN, currentView, isPaused, viewJson } from './trips.js';
+import { hhmm } from './time.js';
+import { CHANGE, MARGIN, currentView, viewJson } from './trips.js';
 
 const svg = (d, extra = '') => `<svg class="i" viewBox="0 0 24 24" ${extra || 'aria-hidden="true"'}>${d}</svg>`;
 const label = (t) => `role="img" aria-label="${t}"`;
@@ -24,7 +24,7 @@ const LEADS = [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']];
 const CHANGES = [2, 3, 5, 10, 15].map((m) => [m, `${m} min`]);
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
-const $app = document.getElementById('app'), $flash = document.getElementById('flash'), $until = document.getElementById('until');
+const $app = document.getElementById('app'), $flash = document.getElementById('flash');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const hm = (m) => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
@@ -40,6 +40,7 @@ let offline = false, waiting = null;
 let cfg = null;        // configuration en cours de saisie
 let search = null;     // recherche ponctuelle affichée : {stations, at, board, error}, oubliée en quittant l'écran
 let installPrompt = null, pushOn = false;
+let picking = null;    // date de fin de pause en cours de choix
 
 if (!config && load('state')?.config) { config = load('state').config; save('config', config); } // réglages faits avec la v0
 localStorage.removeItem('state');
@@ -189,39 +190,7 @@ function pill(v, big) {
 }
 const vehicle = (t) => `${t.mode === 'car' ? 'Car' : 'TER'} ${esc(t.num)}`;
 const viaText = (t) => (t.via ? ` <span class="small">via ${esc(t.via.name)}</span>` : '');
-const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '') + (v && !v.gone && isPaused(t.notif, v.day) ? ' · en pause' : '');
-
-/** Les 3 prochains jours où ce train peut être mis en pause, comme on saute une sonnerie de réveil. */
-function snoozeDays(t, v) {
-  const n = t.notif, today = dayOf(Date.now());
-  if (!v || !(n.before || n.ontime || n.veille)) return [];
-  return Array.from({ length: 8 }, (_, i) => addDays(v.day, i + (v.gone ? 1 : 0)))
-    .filter((d) => n.days[weekday(d)] && !isPaused({ pauseUntil: n.pauseUntil }, d)).slice(0, 3)
-    .map((d) => ({ day: d, off: !!n.skip?.includes(d), name: d === today ? 'aujourd’hui' : d === addDays(today, 1) ? 'demain' : DAYS[weekday(d)] }));
-}
-const snoozeAttrs = (t, d) => `data-act="snooze" data-id="${t.id}" data-v="${d.day}"`;
-
-/** Pause longue en cours pour ce train : sa date de fin, sinon null. */
-const longPause = (n) => (isPaused({ pauseUntil: n.pauseUntil }, dayOf(Date.now())) ? n.pauseUntil : null);
-const pausedRow = (when, attrs) => `<div class="paused"><span class="semi">En pause ${when}</span><button class="btn" ${attrs}>Reprendre</button></div>`;
-const longRow = (until) => pausedRow(`jusqu’au ${dateText(until)}`, `data-act="resume" data-v="${until}"`);
-// Plus rare que « Pas demain » : n'apparaît qu'une fois un jour mis en pause.
-const UNTIL = '<button class="btn bare" data-act="until">Plutôt jusqu’au…</button>';
-
-function snoozeButton(t, v) {
-  const [d] = snoozeDays(t, v), until = longPause(t.notif);
-  // Sans notifications il n'y a rien à mettre en pause : proposer d'abord de les activer.
-  if (!allowed()) return `<button class="btn bare" data-act="push">${ICON.bell}Activer les alertes</button>`;
-  if (until) return longRow(until);
-  if (!d) return '';
-  return d.off ? `<div>${pausedRow(d.name, snoozeAttrs(t, d))}${UNTIL}</div>` : `<button class="btn bare" ${snoozeAttrs(t, d)}>Pas ${d.name}</button>`;
-}
-
-function snoozeBox(t, v) {
-  const days = allowed() ? snoozeDays(t, v) : [], until = longPause(t.notif);
-  if (until) return `<div class="box">${longRow(until)}</div>`;
-  return days.length ? `<div class="box"><span class="semi">Désactiver les alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div>${days.some((d) => d.off) ? UNTIL : ''}</div>` : '';
-}
+const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '') + (v && v.day <= (t.notif.pauseUntil ?? '').replaceAll('-', '') ? ' · alertes en pause' : '');
 
 function bigCard(t, v) {
   const f = v.fav, b = v.best, s = f.gone ? 'gone' : v.state;
@@ -238,7 +207,7 @@ function bigCard(t, v) {
     if (v.faster && (s === 'warn' || s === 'gone')) h += `<div class="best-line"><span>${s === 'gone' ? 'Prochain' : 'Plus rapide'} : <strong>${b.dep}</strong>${viaText(b)}</span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>`;
   }
   const alt = s === 'warn' || s === 'bad';
-  return `${h}<button class="btn ${alt ? 'primary' : ''}" data-go="trip/${t.id}">${alt ? 'Alternatives' : 'Autres trains'}</button>${snoozeButton(t, v)}</section>`;
+  return `${h}<button class="btn ${alt ? 'primary' : ''}" data-go="trip/${t.id}">${alt ? 'Alternatives' : 'Autres trains'}</button></section>`;
 }
 
 function miniCard(t, v) {
@@ -275,7 +244,7 @@ function viewTrip(t) {
     const mid = t.cancelled || t.gone ? '' : t.late ? 'Trop tard' : `Pars ${t.leave}`;
     return `<div class="tr ${cls}" role="listitem"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.plan}</span>` : ''}<b>${t.fav ? '<span aria-label="Ton train">★</span> ' : ''}${t.dep}</b></div><span class="muted small">→ ${t.arr}${t.mode === 'car' ? ' · car' : ''}</span>${t.via ? `<span class="muted small">${esc(t.via.name)} ${t.via.arr} → ${t.via.dep}</span>` : ''}</div><span class="c2">${mid}</span>${status(t)}</div>`;
   }).join('') + '</div>';
-  return h + snoozeBox(t, v);
+  return h;
 }
 
 function status(t) {
@@ -286,15 +255,27 @@ function status(t) {
 const chips = (list, on, attrs) => `<div class="chips">${list.map(([k, text]) => `<button class="chip" aria-pressed="${on === k}" ${attrs} data-v="${k}">${text}</button>`).join('')}</div>`;
 const tabs = (cur, act) => `<div class="tabs" role="tablist">${(cfg ?? config).trips.map((t) => `<button role="tab" aria-selected="${t.id === cur}" data-act="${act}" data-id="${t.id}">${esc(t.label)}</button>`).join('')}</div>`;
 
+/** Fin de la pause en cours, sinon null. La pause vaut pour tous les trajets. */
+const pausedUntil = () => config.trips.map((t) => t.notif.pauseUntil).filter((d) => d >= inDays(0)).sort().at(-1) ?? null;
+const dateText = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function pauseBox(until) {
+  if (until) return `<div class="box paused"><span class="col"><strong>Alertes en pause</strong><span>Jusqu’au ${dateText(until)} inclus</span></span><button class="btn" data-act="resume">Reprendre</button></div>`;
+  const pick = picking === null ? '' : `<div class="pause-pick"><label class="field">Dernier jour sans alerte<input type="date" id="pause-date" value="${picking}" min="${inDays(0)}"></label><button class="btn primary" data-act="pause-set">Mettre en pause</button></div>`;
+  return `<div class="box"><span class="col"><span class="semi">Mettre les alertes en pause</span><span class="muted small">Vacances, télétravail · aller et retour</span></span>
+    <div class="chips"><button class="chip" data-act="pause">Jusqu’à demain inclus</button><button class="chip" data-act="pause-pick" aria-expanded="${picking !== null}">Choisir une date</button></div>${pick}</div>`;
+}
+
 function viewSettings(t) {
-  const n = t.notif;
+  const n = t.notif, until = pausedUntil();
   const sw = (key, title, hint) => `<div class="tg"><span class="col"><span class="semi">${title}</span><span class="muted small">${hint}</span></span><button class="sw" role="switch" aria-checked="${!!n[key]}" aria-label="${title}" data-act="toggle" data-v="${key}"><span></span></button></div>`;
-  let h = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">${esc(t.label)} · ${hm(t.fav)}</h2></div>${tabs(t.id, 'tab')}`;
+  let h = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">Réglages</h2></div>`;
   h += pushOn ? '' : '<div class="box"><span><strong>Notifications coupées sur cet appareil.</strong></span><button class="btn primary" data-act="push">Activer les notifications</button></div>';
+  h += pauseBox(until) + tabs(t.id, 'tab') + `<div class="group${until ? ' off' : ''}"${until ? ' inert' : ''}><span class="semi">${esc(t.label)} · ${hm(t.fav)}</span>`;
   h += `<div class="toggles">${sw('before', 'Retard ou suppression', 'Avant le départ')}${sw('ontime', 'À l’heure', 'Quand tout va bien')}${sw('veille', 'La veille', 'Train supprimé demain · dès 18:00')}</div>`;
   h += `<div class="box"><span class="semi">Me prévenir avant le départ</span>${chips(LEADS, n.lead, 'data-act="lead"')}</div>`;
   h += `<div class="box"><span class="semi">Jours</span><div class="days">${DAYS.map((d, i) => `<button class="chip" aria-pressed="${n.days[i]}" aria-label="${d}" data-act="day" data-v="${i}">${d[0].toUpperCase()}</button>`).join('')}</div></div>`;
-  h += `<div class="toggles"><div class="tg"><span class="col"><span class="semi">Pause</span><span class="muted small">${n.pauseUntil ? 'Jusqu’au (inclus)' : 'Vacances, télétravail'}</span></span>${n.pauseUntil ? `<input type="date" aria-label="Pause jusqu’au" value="${n.pauseUntil}" data-act="pause-date">` : ''}<button class="sw" role="switch" aria-checked="${!!n.pauseUntil}" aria-label="Pause" data-act="pause"><span></span></button></div></div>`;
+  h += '</div>';
   h += `<div class="box"><span class="col"><span class="semi">Temps pour changer de train</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
@@ -456,16 +437,18 @@ function render() {
 
 /** Nouvelles données : on met l'écran à jour sans interrompre une saisie. */
 function tick() {
-  if (cfg) return;
+  if (cfg || picking !== null) return;
   if (search && document.getElementById('found')) paintFound(); else render();
 }
 
 window.addEventListener('hashchange', () => {
+  picking = null;
   if (cfg && location.hash !== '#config') cfg = null; // retour Android : on quitte la configuration
   render(); window.scrollTo(0, 0);
 });
 
-function saveNotif(change, id = location.hash.slice(1).split('/')[1]) {
+function saveNotif(change) {
+  const [, id] = location.hash.slice(1).split('/');
   return saveTrips((trips) => change((trips.find((t) => t.id === id) ?? trips[0]).notif));
 }
 async function saveTrips(change) {
@@ -476,7 +459,7 @@ async function saveTrips(change) {
   catch (e) { flash(!(e instanceof TypeError) ? e.message : 'Enregistré sur le téléphone. Les notifications suivront au retour du réseau.'); }
   render();
 }
-const dateText = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+const pauseAll = (day) => { picking = null; return saveTrips((trips) => trips.forEach((t) => { t.notif.pauseUntil = day; })); };
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 
 function stationsChanged() {
@@ -491,13 +474,17 @@ const ACTIONS = {
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),
   change: (d) => { config = { ...config, change: +d.v }; save('config', config); render(); return refresh(); },
   day: (d) => saveNotif((n) => { n.days[+d.v] = !n.days[+d.v]; }),
-  pause: () => saveNotif((n) => { n.pauseUntil = n.pauseUntil ? null : inDays(7); }),
-  snooze: (d) => saveNotif((n) => {
-    const skip = (n.skip ?? []).filter((x) => x >= dayOf(Date.now())); // les jours passés ne servent plus
-    n.skip = skip.includes(d.v) ? skip.filter((x) => x !== d.v) : [...skip, d.v];
-  }, d.id),
-  until: () => { $until.value = ''; $until.min = inDays(0); $until.showPicker(); },
-  resume: (d) => saveTrips((trips) => trips.forEach(({ notif: n }) => { if (n.pauseUntil === d.v) n.pauseUntil = null; })),
+  pause: () => pauseAll(inDays(1)),
+  'pause-pick': () => {
+    picking = picking === null ? inDays(7) : null; render();
+    // Une fois le champ dessiné, sinon le calendrier s'ouvre dans un coin. Sans calendrier, le champ visible suffit.
+    requestAnimationFrame(() => requestAnimationFrame(() => { try { document.getElementById('pause-date')?.showPicker(); } catch { /* rien */ } }));
+  },
+  'pause-set': () => {
+    if (!(picking >= inDays(0))) throw new Error('Choisis une date à partir d’aujourd’hui');
+    return pauseAll(picking);
+  },
+  resume: () => pauseAll(null),
   push: async () => { await enablePush(); render(); flash('Notifications activées'); },
   test: async () => { await call('POST', 'watch/test'); },
   install: async () => { await installPrompt.prompt(); installPrompt = null; render(); },
@@ -529,15 +516,8 @@ document.addEventListener('click', async (e) => {
   try { await ACTIONS[b.dataset.act](b.dataset); } catch (err) { flash(err.message || 'Le serveur ne répond pas'); }
 });
 
-// Une pause longue (congés) vaut pour tous les trajets, et remplace les jours sautés un par un.
-$until.addEventListener('change', () => {
-  const day = $until.value;
-  if (day >= inDays(0)) saveTrips((trips) => trips.forEach(({ notif: n }) => { n.pauseUntil = day; n.skip = (n.skip ?? []).filter((d) => d > day.replaceAll('-', '')); }));
-});
-
 document.addEventListener('change', (e) => {
   if (e.target.dataset.act === 'search-time' && e.target.value) { search.at = nextAt(e.target.value, Date.now()); paintFound(); }
-  if (e.target.dataset.act === 'pause-date' && e.target.value) saveNotif((n) => { n.pauseUntil = e.target.value; });
 });
 
 // Un appui sur une gare déjà remplie la sélectionne : on tape directement la nouvelle.
@@ -545,6 +525,7 @@ document.addEventListener('focusin', (e) => { if (e.target.dataset.st) e.target.
 
 let searchTimer;
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'pause-date') { picking = e.target.value; return; }
   const i = e.target.dataset.st;
   if (i === undefined) return;
   (cfg ?? search).stations[i] = null;

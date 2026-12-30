@@ -90,13 +90,11 @@ export function cleanTrains(input) {
     if (![t.from, t.to].every((s) => typeof s === 'string' && /^\d{8}$/.test(s)) || t.from === t.to) throw new Error('Gares invalides');
     if (!Array.isArray(n.days) || n.days.length !== 7) throw new Error('Jours invalides');
     if (n.pauseUntil && !/^\d{4}-\d\d-\d\d$/.test(n.pauseUntil)) throw new Error('Date de pause invalide');
-    const skip = n.skip ?? [];
-    if (!Array.isArray(skip) || skip.length > 10 || !skip.every((d) => /^\d{8}$/.test(d))) throw new Error('Jours en pause invalides');
     return {
       id: t.id, from: t.from, to: t.to, fav: int(t.fav, 0, 1439, 'Horaire'), change: int(t.change ?? CHANGE, 1, 45, 'Temps de correspondance'),
       notif: {
         before: !!n.before, ontime: !!n.ontime, veille: !!n.veille, lead: int(n.lead, 15, 180, 'Délai'),
-        days: n.days.map(Boolean), pauseUntil: n.pauseUntil || null, skip: skip.map(String),
+        days: n.days.map(Boolean), pauseUntil: n.pauseUntil || null,
       },
     };
   });

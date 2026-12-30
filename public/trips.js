@@ -12,9 +12,6 @@ const CHANGE_COST = 5 * MIN;      // à arrivée presque égale, un direct vaut 
 
 const stateOf = (f) => (f.cancelled ? 'bad' : f.delay > 0 ? 'warn' : f.live ? 'ok' : 'plan');
 
-/** Alertes coupées ce jour-là : pause jusqu'à une date, ou jour sauté (`skip`). */
-export const isPaused = (n, day) => (!!n.pauseUntil && day <= n.pauseUntil.replaceAll('-', '')) || !!n.skip?.includes(day);
-
 /** Heure où partir de chez soi pour un train. */
 export const leaveAt = (dep, trip) => dep - (trip.before.min + MARGIN) * MIN;
 

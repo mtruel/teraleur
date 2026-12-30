@@ -53,7 +53,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .steps { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); } .steps svg.i { width: 17px; height: 17px; }
 .foot .arr { margin-left: auto; font-weight: 600; }
 .btn { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 14px; border: 1px solid var(--line-strong); background: transparent; font-weight: 600; width: 100%; padding: 0 16px; }
-.btn.primary { background: var(--fg); color: var(--on-fg); border: none; } .btn.tall { min-height: 56px; font-size: 17px; border-radius: 16px; } .btn.bare { border: none; gap: 8px; }
+.btn.primary { background: var(--fg); color: var(--on-fg); border: none; } .btn.tall { min-height: 56px; font-size: 17px; border-radius: 16px; } .btn.bare { border: none; }
 .btn:disabled { opacity: .45; cursor: default; }
 .best-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--ok-bg); color: var(--ok); flex-wrap: wrap; }
 .mini { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px 14px 20px; display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
@@ -100,5 +100,6 @@ input[type=date], input[type=time] { height: 44px; border-radius: 12px; border: 
 .radio i { width: 22px; height: 22px; border-radius: 11px; border: 2px solid var(--muted); } .radio[aria-checked="true"] i { border: 7px solid var(--fg); }
 .bottom { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 #flash { position: fixed; left: 16px; right: 16px; bottom: max(20px, env(safe-area-inset-bottom)); margin: auto; max-width: 420px; background: var(--fg); color: var(--on-fg); border-radius: 14px; padding: 14px 16px; font-weight: 600; } #flash:empty { display: none; }
-#until { position: fixed; bottom: 0; left: 50%; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
-.paused { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .paused .btn { width: auto; flex-shrink: 0; }
+.box.paused { flex-direction: row; align-items: center; background: var(--warn-bg); color: var(--warn); border: 2px solid var(--warn-line); } .box.paused .btn { width: auto; flex-shrink: 0; background: var(--card); color: var(--fg); }
+.pause-pick { display: flex; flex-direction: column; gap: 12px; }
+.group { display: flex; flex-direction: column; gap: 18px; } .group.off { opacity: .4; filter: grayscale(1); }

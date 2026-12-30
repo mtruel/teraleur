@@ -18,7 +18,7 @@ const T = (h, m, dates = [DAY]) => ({ id: `T${h}${m}`, num: `8${h}${m}`, mode: '
 const direct = [T(7, 17), T(7, 32), T(7, 47), T(8, 2), T(8, 17), T(8, 32)];
 const trip = (notif = {}) => ({
   id: 'aller', label: 'Aller', from: { uic: A, name: 'A' }, to: { uic: B, name: 'B' }, fav: 482, before: { mode: 'velo', min: 10 }, after: { mode: 'pied', min: 6 },
-  notif: { before: true, ontime: true, veille: true, lead: 60, days: [true, true, true, true, true, false, false], pauseUntil: null, skip: [], ...notif },
+  notif: { before: true, ontime: true, veille: true, lead: 60, days: [true, true, true, true, true, false, false], pauseUntil: null, ...notif },
 });
 /** Temps réel : {T82: 10} = 10 min de retard, 'x' = supprimé. */
 const rt = (spec = {}, alerts = {}) => ({
@@ -115,17 +115,6 @@ function play(steps, notif) {
 test('une seule notification quand tout va bien', () => {
   assert.deepEqual(play([[7, 2, rt()], [7, 3, rt()], [7, 40, rt()], [8, 2, rt()]]), ['08:02 à l’heure']);
   assert.deepEqual(play([[7, 2, rt()], [7, 3, rt()]], { ontime: false }), []);
-});
-
-test('train en pause un seul jour : ni alerte ce jour-là, ni la veille, puis reprise', () => {
-  const t = trip({ skip: [DAY] }), eve = addDays(DAY, -1), next = addDays(DAY, 1);
-  assert.equal(watch(t, at(7, 2)), null);
-  assert.equal(watch(t, at(18, 5, eve)), null);
-  assert.deepEqual(watch(t, at(7, 2, eve)), { kind: 'before', day: eve });
-  assert.deepEqual(watch(t, at(18, 5)), { kind: 'veille', day: next });
-  const wire1 = (skip) => cleanTrains([{ id: 'aller', from: A, to: B, fav: 482, notif: { ...trip().notif, skip } }])[0].notif.skip;
-  assert.deepEqual([wire1([DAY]), wire1(undefined)], [[DAY], []]);
-  assert.throws(() => wire1(['demain']), /pause/);
 });
 
 test('une notification par événement', () => {
