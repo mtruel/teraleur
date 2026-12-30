@@ -11,6 +11,7 @@ import { MIN, addDays, dayOf, epoch, hhmm, minutesToHhmm, weekday } from '../pub
 import { CHANGE, favDay } from '../public/trips.js';
 import { board, dayLegs, dayList } from './board.js';
 import { Timetable } from './gtfs.js';
+import { problems } from './health.js';
 import { decide, payload, watch } from './notify.js';
 import { Platforms } from './platforms.js';
 import { Realtime } from './realtime.js';
@@ -29,6 +30,7 @@ const platforms = new Platforms();
 let ready = false;
 /** Mentions légales : propres à qui héberge, donc jamais dans le code. Vides, la page affiche « À compléter ». */
 const legal = Object.fromEntries(['editor', 'contact', 'host'].map((k) => [k, (process.env[`LEGAL_${k.toUpperCase()}`] || '').replaceAll('\\n', '\n')]));
+const health = { started: Date.now(), loop: 0, refusals: 0, refusedAt: 0 };
 
 // --- Notifications -------------------------------------------------------------------------------
 
@@ -43,10 +45,14 @@ async function push(id, message) {
   const { sub } = store.data.phones[id];
   try {
     await webpush.sendNotification(sub, JSON.stringify(message), { vapidDetails, TTL: 1800, urgency: 'high', timeout: 15_000 });
+    health.refusals = 0;
     return true;
   } catch (e) {
     if (e.statusCode === 404 || e.statusCode === 410) store.remove(id); // appli désinstallée ou abonnement renouvelé
-    else console.warn('Envoi push refusé :', e.statusCode ?? e.message);
+    else {
+      console.warn('Envoi push refusé :', e.statusCode ?? e.message);
+      health.refusals++; health.refusedAt = Date.now();
+    }
     return false;
   }
 }
@@ -72,8 +78,7 @@ async function checkTrain(id, train, now) {
     const limit = addDays(dayOf(now), -2);
     for (const k of Object.keys(phone.sent)) if (k.split('|')[2] < limit) delete phone.sent[k];
     // Le téléphone a pu se réenregistrer pendant l'envoi : ce qui vient d'être signalé reste signalé.
-    if (store.data.phones[id]) store.data.phones[id].sent = phone.sent;
-    store.save();
+    if (store.data.phones[id]) { store.data.phones[id].sent = phone.sent; store.save(id); }
   }
 }
 
@@ -87,7 +92,7 @@ async function checkAlerts(now = Date.now()) {
 async function alertLoop() {
   for (;;) {
     await realtime.follow();
-    if (ready) await checkAlerts().catch((e) => console.error('Vérification des alertes :', e));
+    if (ready) await checkAlerts().then(() => { health.loop = Date.now(); }, (e) => console.error('Vérification des alertes :', e));
     await sleep(MIN);
   }
 }
@@ -189,11 +194,7 @@ async function api(req, url) {
       return {};
     }
     case 'DELETE /api/watch': store.remove(phoneOf(req)); return {};
-    case 'POST /api/watch/seen': { // une notification s'est affichée : le téléphone est toujours là
-      const phone = store.data.phones[phoneOf(req)];
-      if (phone) store.touch(phone);
-      return {};
-    }
+    case 'POST /api/watch/seen': store.touch(phoneOf(req)); return {}; // une notification s'est affichée : le téléphone est toujours là
     case 'POST /api/watch/test': {
       const id = phoneOf(req);
       if (!store.data.phones[id]) throw new HttpError(404, 'Aucune notification n’est activée');
@@ -237,6 +238,11 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthz') { res.writeHead(ready ? 200 : 503); return res.end(ready ? 'ok' : 'chargement'); }
+    if (url.pathname === '/status') {
+      const list = problems({ ...health, timetable: timetable.at, realtime: realtime.at }, Date.now());
+      res.writeHead(list.length ? 503 : 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(list.join('\n') || 'ok');
+    }
     if (!url.pathname.startsWith('/api/')) return serveFile(req, res, url.pathname);
     const json = JSON.stringify(await api(req, url)), zip = json.length > 2000 && acceptsGzip(req);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(zip && { 'Content-Encoding': 'gzip' }) });

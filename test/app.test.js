@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import bindings from 'gtfs-realtime-bindings';
@@ -11,6 +12,7 @@ import { nextAt, nextRides } from '../public/search.js';
 import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
 import { platformKey, readPlatforms } from '../server/platforms.js';
+import { problems } from '../server/health.js';
 import { decide, payload, watch } from '../server/notify.js';
 import { decodeTrips, readAlerts, remember } from '../server/realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
@@ -255,7 +257,7 @@ test('téléphone inchangé : rien n’est réécrit, sauf la date une fois par 
   st.put(a, sub(1), [wire()], 0);
   st.save = () => { writes++; };
   st.put(a, sub(1), [wire()], 3600_000);
-  st.touch(st.data.phones[a], 3600_000);
+  st.touch(a, 3600_000);
   assert.equal(writes, 0);
   st.put(a, sub(1), [wire()], 2 * 86_400_000);
   assert.deepEqual([writes, st.data.phones[a].seen], [1, 2 * 86_400_000]);
@@ -264,11 +266,27 @@ test('téléphone inchangé : rien n’est réécrit, sauf la date une fois par 
 
 test('reprise de la v0 : les alertes continuent, la configuration est effacée du serveur', () => {
   const dir = tmp({ code: 'c', secret: 's', vapid: { publicKey: 'pub', privateKey: 'priv' }, config: { trips: [trip()] }, subs: [sub(1)], sent: { k: { last: 'ok' } } });
-  const st = new Store(dir), raw = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), [p] = Object.values(st.data.phones);
+  const st = new Store(dir), raw = JSON.stringify(st.data), [p] = Object.values(st.data.phones);
   assert.deepEqual([st.data.vapid.publicKey, p.trains[0].walk, p.sent.k.last], ['pub', 10, 'ok']);
   assert.doesNotMatch(raw, /"(label|mode|config|code|secret|name)"/);
   st.put(hashOf('a'), sub(1), [wire()]); // le téléphone ouvre la nouvelle version
   assert.deepEqual(Object.values(st.data.phones).map((x) => [x.trains[0].walk, x.sent.k.last]), [[undefined, 'ok']]);
+});
+
+test('passage de state.json à SQLite : clés et téléphones repris, puis sauvegarde en service', () => {
+  const vapid = { publicKey: 'pub', privateKey: 'priv' }, phone = { sub: sub(1), trains: [wire()], sent: { k: { last: 'ok' } }, seen: 5 }, a = hashOf('a');
+  const dir = tmp({ vapid, phones: { [a]: phone } }), st = new Store(dir);
+  assert.deepEqual(st.data, { vapid, phones: { [a]: phone } });
+  assert.equal(fs.existsSync(path.join(dir, 'state.json')), false);
+  assert.equal(fs.statSync(path.join(dir, 'terraleur.db')).mode & 0o777, 0o600);
+  assert.deepEqual(new Store(dir).data, st.data);
+
+  const script = path.resolve(import.meta.dirname, '../server/backup.js'), copy = tmp();
+  const backup = () => execFileSync(process.execPath, [script, path.join(copy, 'terraleur.db')], { env: { ...process.env, DATA_DIR: dir }, stdio: ['ignore', 'ignore', 'pipe'] });
+  backup();
+  st.put(hashOf('b'), sub(2), [wire()]); // le serveur continue d'écrire
+  backup(); // remplace la copie précédente
+  assert.deepEqual(new Store(copy).data, st.data);
 });
 
 // --- Correspondances ---
@@ -445,4 +463,19 @@ test('correspondance : voie des deux trains', () => {
   const platforms = new Map([[platformKey('F', DAY, A), '1'], [platformKey('F', DAY, HUB), '2'], [platformKey('S1', DAY, HUB), '5'], [platformKey('S1', DAY, B), '6']]);
   const c = dayList(routes, { ...live({}), platforms }, A, B, DAY, at(7, 10)).find((t) => t.via);
   assert.deepEqual([c.track, c.via.arrTrack, c.via.track, c.arrTrack], ['1', '2', '5', '6']);
+});
+
+test('surveillance : ce qui ne va plus alors que le serveur répond', () => {
+  const now = at(12, 0), min = 60_000;
+  const s = { started: now - 48 * 60 * min, timetable: now - 7 * 60 * min, realtime: now - 6 * min, loop: now - min, refusals: 0, refusedAt: 0 };
+  const seen = (change) => problems({ ...s, ...change }, now);
+  assert.deepEqual(seen({}), []);
+  assert.match(seen({ timetable: 0 })[0], /non chargés/);
+  assert.match(seen({ timetable: now - 37 * 60 * min })[0], /horaires/);
+  assert.match(seen({ realtime: now - 21 * min })[0], /temps réel/);
+  assert.match(seen({ loop: now - 11 * min })[0], /vérifiés/);
+  assert.match(seen({ refusals: 3, refusedAt: now - min })[0], /notifications/);
+  assert.deepEqual(seen({ refusals: 2, refusedAt: now - min }), [], 'un refus isolé est réessayé');
+  assert.deepEqual(seen({ refusals: 9, refusedAt: now - 61 * min }), [], 'refus ancien');
+  assert.deepEqual(seen({ started: now - min, realtime: 0, loop: 0 }), [], 'le serveur vient de démarrer');
 });
