@@ -1,6 +1,6 @@
 // Trains entre deux gares, directs ou avec un changement, horaires et temps réel réunis. Rien ici ne dépend de la personne.
 import { MIN, addDays, dayOf, epoch, hhmm } from '../public/time.js';
-import { CHANGE } from '../public/trips.js';
+import { CHANGE, connect, join } from '../public/trips.js';
 import { platformKey } from './platforms.js';
 import { numOf, readAlerts } from './realtime.js';
 
@@ -60,17 +60,13 @@ export function dayTrains(direct, rt, from, to, day, now) {
  * en retard peut casser une correspondance, un second en retard peut la sauver.
  */
 function dayChanges(vias, direct, rt, from, to, day, now, change) {
-  const all = [], minute = (ms) => Math.floor(ms / MIN); // comme à l'écran
+  const all = [];
   for (const { uic, name, first, second } of vias) {
-    const next = dayTrains(second, rt, uic, to, day, now).filter((t) => !t.cancelled);
+    const next = dayTrains(second, rt, uic, to, day, now);
     for (const f of dayTrains(first, rt, from, uic, day, now)) {
       if (f.cancelled) continue;
-      let s = null;
-      for (const t of next) {
-        const wait = minute(t.dep) - minute(f.arr);
-        if (wait >= change && wait <= MAX_WAIT && (!s || t.arr < s.arr)) s = t;
-      }
-      if (s) all.push({ ...f, mode: f.mode === 'car' ? 'car' : s.mode, planArr: s.planArr, arr: s.arr, arrTrack: s.arrTrack, live: f.live && s.live, cause: f.cause ?? s.cause, via: { name, arr: f.arr, dep: s.dep, num: s.num, arrTrack: f.arrTrack, track: s.track } });
+      const s = connect(f, next, change, MAX_WAIT);
+      if (s) all.push({ ...join(f, s, name), uic });
     }
   }
   // Partir plus tôt pour arriver plus tard, ou à peine plus tôt qu'un direct, ne sert à rien.
@@ -89,10 +85,16 @@ export function dayList({ direct, vias }, rt, from, to, day, now, change = CHANG
   return [...trains, ...dayChanges(vias, trains, rt, from, to, day, now, change)];
 }
 
-/** Tous les trains des prochains jours : c'est le téléphone qui choisit ce qu'il en montre. */
-export function board(routes, rt, from, to, now, change) {
+/** Tous les trains vers et depuis une gare de changement, pour suivre un trajet habituel qui y passe. `legs` : {uic, first, second}. */
+export const dayLegs = ({ uic, first, second }, rt, from, to, day, now) => ({
+  first: dayTrains(first, rt, from, uic, day, now), second: dayTrains(second, rt, uic, to, day, now),
+});
+
+/** Tous les trains des prochains jours : c'est le téléphone qui choisit ce qu'il en montre. `legs` : voir dayLegs. */
+export function board(routes, rt, from, to, now, change, legs) {
   const today = dayOf(now);
   const first = +hhmm(now).slice(0, 2) < 6 ? -1 : 0; // la nuit, un train de la veille très en retard peut encore passer
-  const days = Object.fromEntries(Array.from({ length: DAYS - first }, (_, i) => addDays(today, i + first)).map((day) => [day, dayList(routes, rt, from, to, day, now, change)]));
-  return { days, updatedAt: rt.at || null, fresh: rt.fresh };
+  const each = (f) => Object.fromEntries(Array.from({ length: DAYS - first }, (_, i) => addDays(today, i + first)).map((day) => [day, f(day)]));
+  const days = each((day) => dayList(routes, rt, from, to, day, now, change));
+  return { days, ...(legs && { legs: each((day) => dayLegs(legs, rt, from, to, day, now)) }), updatedAt: rt.at || null, fresh: rt.fresh };
 }

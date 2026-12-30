@@ -8,9 +8,12 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
   (le train encore attrapable qui arrive au plus près de l'heure habituelle). Les trajets avec un changement
   sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec le temps de changer (3 min, réglable).
   Tout est calculé sur les heures réelles, retards compris.
-- **Chercher un autre trajet** : les prochains trains entre deux gares, maintenant ou à partir d'une heure choisie,
+- **Trajet ponctuel** : les prochains trains entre deux gares, maintenant ou à partir d'une heure choisie,
   retards et changements compris. Seule la dernière recherche est retenue, sur le téléphone.
 - **Pause** : en haut des réglages, coupe toutes les alertes jusqu'à demain ou jusqu'à une date choisie, incluse.
+- **Correspondances** : autorisées ou non, dans la configuration, les réglages et la recherche ponctuelle. Un trajet habituel peut
+  avoir un changement : l'appli suit les deux trains, montre la gare, le temps pour changer et les voies, et signale une correspondance
+  ratée. Une fois dans le premier train, elle indique le prochain à prendre à la gare de changement. Un seul changement par trajet, pas à cheval sur minuit.
 - **Notifications** : une par événement. À l'heure, retard, suppression, retour à la normale, et la veille à partir de 18 h si le train de demain est supprimé.
 
 ## Lancer
@@ -38,7 +41,7 @@ Pas de compte ni de code. Les trajets, le temps jusqu'à la gare et les réglage
 Une appli web fermée ne peut pas vérifier les trains de façon fiable, donc si les notifications sont activées le serveur garde, par téléphone :
 
 - l'adresse d'envoi donnée par le navigateur ;
-- pour chaque trajet : les deux gares, l'heure du train, le temps minimum de correspondance, et quand prévenir (types d'alerte, délai, jours, pause) ;
+- pour chaque trajet : les deux gares, l'heure du train (et, s'il y a un changement, la gare et l'heure du second train), le temps minimum de correspondance, et quand prévenir (types d'alerte, délai, jours, pause) ;
 - ce qui a déjà été signalé, pour ne pas le répéter.
 
 Chaque téléphone se fait reconnaître par un secret aléatoire dont le serveur ne garde que l'empreinte (SHA-256). L'entrée est supprimée quand toutes les alertes sont coupées, quand l'abonnement expire, ou après 90 jours sans ouverture de l'appli ni notification. Le contenu des notifications est chiffré de bout en bout entre le serveur et le téléphone (Web Push).

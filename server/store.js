@@ -90,8 +90,9 @@ export function cleanTrains(input) {
     if (![t.from, t.to].every((s) => typeof s === 'string' && /^\d{8}$/.test(s)) || t.from === t.to) throw new Error('Gares invalides');
     if (!Array.isArray(n.days) || n.days.length !== 7) throw new Error('Jours invalides');
     if (n.pauseUntil && !/^\d{4}-\d\d-\d\d$/.test(n.pauseUntil)) throw new Error('Date de pause invalide');
+    if (t.via && (!/^\d{8}$/.test(t.via.uic) || typeof t.via.uic !== 'string' || [t.from, t.to].includes(t.via.uic))) throw new Error('Gare de correspondance invalide');
     return {
-      id: t.id, from: t.from, to: t.to, fav: int(t.fav, 0, 1439, 'Horaire'), change: int(t.change ?? CHANGE, 1, 45, 'Temps de correspondance'),
+      id: t.id, from: t.from, to: t.to, fav: int(t.fav, 0, 1439, 'Horaire'), ...(t.via && { via: { uic: t.via.uic, dep: int(t.via.dep, 0, 1439, 'Horaire') } }), change: int(t.change ?? CHANGE, 1, 45, 'Temps de correspondance'),
       notif: {
         before: !!n.before, ontime: !!n.ontime, veille: !!n.veille, lead: int(n.lead, 15, 180, 'Délai'),
         days: n.days.map(Boolean), pauseUntil: n.pauseUntil || null,

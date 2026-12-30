@@ -7,7 +7,7 @@ import { compose } from '../public/message.js';
 import { addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
 import { nextAt, nextRides } from '../public/search.js';
 import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
-import { board, dayList, dayTrains } from '../server/board.js';
+import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
 import { platformKey, readPlatforms } from '../server/platforms.js';
 import { decide, payload, watch } from '../server/notify.js';
 import { readAlerts } from '../server/realtime.js';
@@ -106,7 +106,7 @@ function play(steps, notif) {
   const t = trip(notif), out = [];
   let prev;
   for (const [h, m, r] of steps) {
-    const now = at(h, m), v = favDay(t.fav, trains(r, now), DAY, now), { event, next } = decide('before', t, v, prev, now);
+    const now = at(h, m), v = favDay(t, trains(r, now), DAY, now), { event, next } = decide('before', t, v, prev, now);
     if (event) out.push(compose(JSON.parse(JSON.stringify(payload(event, t, v))), t, now).title);
     prev = next && JSON.parse(JSON.stringify(next));
   }
@@ -130,14 +130,14 @@ test('temps réel absent : on le dit une fois, à mi-chemin', () => {
 
 test('résumé de la veille', () => {
   const now = at(18, 0, '20270104'), r = { ...none, alerts: new Map([['882', [{ header: 'Travaux : Votre TER du 05/01 sera supprimé.', text: '' }]]]) };
-  const v = favDay(482, trains(r, now), DAY, now), d = decide('veille', trip(), v, undefined, now);
+  const v = favDay(trip(), trains(r, now), DAY, now), d = decide('veille', trip(), v, undefined, now);
   assert.equal(compose(payload(d.event, trip(), v), trip(), now).title, 'Demain : 08:02 supprimé · travaux');
   assert.equal(decide('veille', trip(), v, d.next, now).event, null);
-  assert.equal(decide('veille', trip(), favDay(482, trains(none, now), DAY, now), undefined, now).event, null);
+  assert.equal(decide('veille', trip(), favDay(trip(), trains(none, now), DAY, now), undefined, now).event, null);
 });
 
 test('le téléphone complète la notification avec son temps de trajet', () => {
-  const now = at(7, 40), t = trip(), v = favDay(t.fav, trains(rt({ T82: 'x' }), now), DAY, now), m = payload('bad', t, v);
+  const now = at(7, 40), t = trip(), v = favDay(t, trains(rt({ T82: 'x' }), now), DAY, now), m = payload('bad', t, v);
   assert.equal(compose(m, t, now).body, 'Meilleur choix : 08:17 · Pars 08:03'); // 07:47 n'est plus attrapable
   assert.equal(compose(m, { ...t, before: { min: 1 } }, now).body, 'Meilleur choix : 07:47 · Pars 07:42');
   assert.equal(compose(m, undefined, now).title, '08:02 supprimé'); // réglages effacés du téléphone
@@ -145,7 +145,7 @@ test('le téléphone complète la notification avec son temps de trajet', () => 
 
 test('une notification tient dans la limite de 4 Ko', () => {
   const now = at(7, 0), busy = Array.from({ length: 150 }, (_, i) => T(7, i));
-  const v = favDay(482, trains(none, now, DAY, busy), DAY, now);
+  const v = favDay(trip(), trains(none, now, DAY, busy), DAY, now);
   v.fav.cause = 'é'.repeat(70);
   assert.ok(Buffer.byteLength(JSON.stringify(payload('bad', trip(), v))) < 2000);
 });
@@ -261,9 +261,9 @@ test('correspondance écartée si un direct fait presque aussi bien', () => {
 
 test('correspondance : proposée si ton train est supprimé, jamais prise pour ton train', () => {
   const now = at(7, 10), t = trip(), list = dayList(routes, live({ T82: 'x' }), A, B, DAY, now), v = viewJson(tripDay(t, list, DAY, now), now);
-  assert.deepEqual([v.best.dep, v.best.via], ['07:50', { name: 'Milieu', arr: '07:55', dep: '07:58', track: undefined, arrTrack: undefined, wait: 3 }]);
-  assert.equal(favDay(470, list, DAY, now).fav.absent, true);
-  const f = favDay(t.fav, list, DAY, now);
+  assert.deepEqual([v.best.dep, v.best.via.name, v.best.via.arr, v.best.via.dep, v.best.via.wait], ['07:50', 'Milieu', '07:55', '07:58', 3]);
+  assert.equal(favDay({ ...t, fav: 470 }, list, DAY, now).fav.absent, true);
+  const f = favDay(t, list, DAY, now);
   assert.equal(compose(JSON.parse(JSON.stringify(payload('bad', t, f))), t, now).body, 'Meilleur choix : 07:50 via Milieu · Pars 07:36');
 });
 
@@ -272,6 +272,71 @@ test('train prévu bien plus tôt mais très en retard : encore attrapable', () 
   r.updates.set(`T630|${DAY}`, { id: 'T630', added: false, cancelled: false, stops: [{ uic: A, dep: at(8, 5) }, { uic: B, arr: at(8, 17) }] });
   const v = viewJson(tripDay(trip(), trains(r, at(7, 40), DAY, d), DAY, at(7, 40)), at(7, 40));
   assert.deepEqual([v.best.plan, v.best.dep], ['06:30', '08:05']);
+});
+
+// --- Trajet habituel avec un changement : 07:50 → 07:55, puis 07:58 → 08:01 ---
+const viaTrip = (more = {}) => ({ ...trip(), fav: 470, via: { uic: HUB, name: 'Milieu', dep: 478 }, change: 3, ...more });
+const viaView = (spec, now = at(7, 10), t = viaTrip(), r = live(spec)) => currentView(t, { ...board(routes, r, A, B, now, t.change, routes.vias[0]), updatedAt: now }, now);
+const see2 = (...args) => { const [, now = at(7, 10)] = args; return viewJson(viaView(...args), now); };
+
+test('changement habituel : les deux trains font l’état du trajet', () => {
+  const v = see2({});
+  assert.deepEqual([v.state, v.fav.dep, v.fav.via.arr, v.fav.via.dep, v.fav.via.wait, v.fav.arr, v.fav.leave], ['ok', '07:50', '07:55', '07:58', 3, '08:01', '07:36']);
+  assert.equal(v.trains.filter((t) => t.dep === '07:50').length, 1); // pas en double avec les alternatives
+  assert.equal(see2({}, at(7, 10), viaTrip(), none).state, 'plan');
+  const late = see2({ F: 4, S1: 4 }).fav; // les deux en retard : ça tient toujours
+  assert.deepEqual([late.broken, late.delay, late.via.delay, late.via.wait], [null, 4, 4, 3]);
+  assert.equal(see2({ S1: 6 }).state, 'warn');
+});
+
+test('changement habituel : raté, supprimé, ou absent ce jour-là', () => {
+  const broken = (spec, t) => { const v = see2(spec, at(7, 10), t); return [v.state, v.fav.broken, v.best?.dep, v.best?.via?.dep]; };
+  assert.deepEqual(broken({ F: 'x' }), ['bad', 'first', '08:02', undefined]);
+  assert.deepEqual(broken({ S1: 'x' }), ['bad', 'second', '07:50', '08:06']); // même premier train, second suivant
+  assert.deepEqual(broken({ F: 1 }).slice(0, 2), ['bad', 'missed']);
+  assert.deepEqual(broken({}, viaTrip({ change: 10 })).slice(0, 2), ['ok', null]); // choisi plus court que le réglage
+  assert.equal(see2({}, at(7, 10), viaTrip({ via: { uic: HUB, name: 'Milieu', dep: 600 } })).fav.absent, true);
+});
+
+test('changement habituel : une fois dans le premier train, le secours est à la gare de changement', () => {
+  const now = at(7, 52), v = see2({ S1: 'x' }, now);
+  assert.deepEqual([v.fav.aboard, v.gone, v.best, v.fav.via.next.dep, v.fav.via.next.arr], [true, false, null, '08:06', '08:09']);
+  assert.equal(see2({ S1: 'x' }, at(8, 7)).gone, true);
+  assert.equal(see2({}, at(7, 57)).fav.aboard, true);
+  assert.equal(see2({}, at(7, 58)).gone, true);
+});
+
+test('correspondances non autorisées : plus aucune alternative avec changement', () => {
+  const now = at(7, 10), t = { ...trip(), direct: true }, v = viaView({ T82: 'x' }, now, t);
+  assert.equal(v.trains.some((x) => x.via), false);
+  assert.equal(hhmm(v.best.dep), '08:32');
+  const m = payload('bad', t, favDay(t, dayList(routes, live({ T82: 'x' }), A, B, DAY, now), DAY, now));
+  assert.equal(compose(m, t, now).body, 'Meilleur choix : 08:32 · Pars 08:18');
+  assert.equal(nextRides({ ...board(routes, live({}), A, B, now), updatedAt: now }, null, now, true).some((x) => x.via), false);
+});
+
+test('notifications d’un trajet avec changement', () => {
+  const t = viaTrip(), out = [];
+  let prev;
+  for (const [h, m, spec] of [[7, 0, {}], [7, 10, { S1: 5 }], [7, 11, { S1: 5 }], [7, 20, { F: 1 }], [7, 21, { F: 2 }], [7, 30, {}], [7, 52, {}], [7, 53, { S1: 'x' }], [7, 54, { S1: 'x' }]]) {
+    const now = at(h, m), r = live(spec), v = favDay(t, dayList(routes, r, A, B, DAY, now), DAY, now, dayLegs(routes.vias[0], r, A, B, DAY, now));
+    const { event, next } = decide('before', t, v, prev, now);
+    if (event) { const c = compose(JSON.parse(JSON.stringify(payload(event, t, v))), t, now); out.push([c.title, c.body]); }
+    prev = next && JSON.parse(JSON.stringify(next));
+  }
+  assert.deepEqual(out, [
+    ['07:50 à l’heure', 'Pars 07:36 · Correspondance à Milieu : 07:55 → 07:58'],
+    ['Correspondance 07:58 → 08:03 · +5 min', 'Pars 07:36 · Correspondance à Milieu : 07:55 → 08:03'],
+    ['Correspondance de 07:58 trop juste', 'Meilleur choix : 07:51 via Milieu · Pars 07:37'],
+    ['07:50 de nouveau à l’heure', 'Pars 07:36 · Correspondance à Milieu : 07:55 → 07:58'],
+    ['Correspondance de 07:58 supprimée', 'Prends le 08:06 à Milieu, arrivée 08:09'],
+  ]);
+});
+
+test('le serveur garde la gare et l’heure du second train, sans son nom', () => {
+  const t = { ...wire(), via: { uic: HUB, dep: 478 } };
+  assert.deepEqual(cleanTrains([{ ...t, via: { ...t.via, name: 'Milieu' } }]), [t]);
+  assert.throws(() => cleanTrains([{ ...t, via: { uic: A, dep: 478 } }]), /correspondance/);
 });
 
 // --- Recherche ponctuelle ---
