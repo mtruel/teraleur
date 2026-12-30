@@ -12,8 +12,8 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
   retards et changements compris. Seule la dernière recherche est retenue, sur le téléphone.
 - **Pause** : en haut des réglages, coupe toutes les alertes jusqu'à demain ou jusqu'à une date choisie, incluse.
 - **Correspondances** : autorisées ou non, dans la configuration, les réglages et la recherche ponctuelle. Un trajet habituel peut
-  avoir un changement : l'appli suit les deux trains, montre la gare, le temps pour changer et les voies, et signale un changement
-  raté. Une fois dans le premier train, elle indique le prochain à prendre à la gare de changement. Un seul changement par trajet, pas à cheval sur minuit.
+  avoir un changement : l'appli suit les deux trains, montre la gare, le temps pour changer et les voies, et signale une correspondance
+  ratée. Une fois dans le premier train, elle indique le prochain à prendre à la gare de changement. Un seul changement par trajet, pas à cheval sur minuit.
 - **Notifications** : une par événement. À l'heure, retard, suppression, retour à la normale, et la veille à partir de 18 h si le train de demain est supprimé.
 
 ## Lancer

@@ -185,8 +185,8 @@ function age(S) {
 }
 
 /** Ce qui ne va pas : `broken` ne concerne que ton trajet, quand il a un changement. */
-const badText = (t) => (t.broken && t.broken !== 'first' ? 'Changement raté' : 'Supprimé');
-const lateText = (t) => (t.delay || !t.via?.delay ? `+${t.delay} min` : `Changement +${t.via.delay} min`);
+const badText = (t) => (t.broken && t.broken !== 'first' ? 'Correspondance ratée' : 'Supprimé');
+const lateText = (t) => (t.delay || !t.via?.delay ? `+${t.delay} min` : `Correspondance +${t.via.delay} min`);
 
 function pill(v, big) {
   const f = v.fav, c = `pill ${f.gone ? 'gone' : v.state}${big ? ' big' : ''}`;
@@ -198,19 +198,19 @@ const voie = (t) => (t.track ? `<span class="voie">Voie <b>${esc(t.track)}</b></
 const vehicles = (t) => vehicle(t) + (t.via ? ` puis ${vehicle(t.via)}` : '');
 /** Heure réelle, avec l'heure prévue barrée si elle a changé. */
 const real = (plan, time) => (plan === time ? '' : `<span class="strike">${plan}</span> `) + `<b>${time}</b>`;
-const waitText = ({ via, broken }) => (broken === 'second' ? `Le ${via.planDep} est supprimé` : via.wait < 0 ? `Le ${via.dep} part avant ton arrivée` : `${via.wait} min pour changer${broken ? ', trop juste' : ''}`);
+const waitText = ({ via, broken }) => (broken === 'second' ? `Le ${via.planDep} est supprimé` : via.wait < 0 ? `Le ${via.dep} part avant ton arrivée` : `${via.wait} min${broken ? ', trop juste' : ''}`);
 
 /** Le changement en deux lignes : où, combien de temps, à quelles heures et sur quelles voies. */
-const changeLine = (t) => `<span class="chg ${t.broken ? 'bad' : ''}"><span>${esc(t.via.name)} · ${waitText(t)}</span><span class="chg-t">${real(t.via.planArr, t.via.arr)}${voie({ track: t.via.arrTrack })}<span aria-hidden="true">→</span>${real(t.via.planDep, t.via.dep)}${voie(t.via)}</span></span>`;
+const changeLine = (t) => `<span class="chg ${t.broken ? 'bad' : ''}"><span>Correspondance à ${esc(t.via.name)} · ${waitText(t)}</span><span class="chg-t">${real(t.via.planArr, t.via.arr)}${voie({ track: t.via.arrTrack })}<span aria-hidden="true">→</span>${real(t.via.planDep, t.via.dep)}${voie(t.via)}</span></span>`;
 
 /** Un trajet avec changement, étape par étape. */
 function legs(trip, t) {
   const v = t.via, stop = (time, name, track) => `<li><span class="h">${time}</span><span class="n">${esc(name)}</span>${voie({ track })}</li>`;
   return `<ol class="legs">${stop(real(t.plan, t.dep), trip.from.name, t.track)}<li class="ride">${vehicle(t)}</li>${stop(real(v.planArr, v.arr), v.name, v.arrTrack)}
-    <li class="wait ${t.broken ? 'bad' : ''}">${waitText(t)}</li>${stop(real(v.planDep, v.dep), v.name, v.track)}<li class="ride">${vehicle(v)}</li>${stop(real(t.planArr, t.arr), trip.to.name, t.arrTrack)}</ol>`;
+    <li class="wait ${t.broken ? 'bad' : ''}">${t.broken ? '' : 'Correspondance · '}${waitText(t)}</li>${stop(real(v.planDep, v.dep), v.name, v.track)}<li class="ride">${vehicle(v)}</li>${stop(real(t.planArr, t.arr), trip.to.name, t.arrTrack)}</ol>`;
 }
 
-/** Changement raté alors que tu es déjà dans le premier train : le suivant à prendre sur place. */
+/** Correspondance ratée alors que tu es déjà dans le premier train : le suivant à prendre sur place. */
 const rescue = ({ via }) => (via.next ? `<div class="best-line"><span>À ${esc(via.name)}, prends le <strong>${via.next.dep}</strong> ${voie(via.next)}</span><span>En gare à ${via.next.arr}</span></div>` : `<div class="muted">Pas d’autre train à ${esc(via.name)}.</div>`);
 const viaText = (t) => (t.via ? ` <span class="small">via ${esc(t.via.name)}</span>` : '');
 const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '') + (v && v.day <= (t.notif.pauseUntil ?? '').replaceAll('-', '') ? ' · alertes en pause' : '');
@@ -221,12 +221,12 @@ function bigCard(t, v) {
     <button class="round flat" data-go="settings/${t.id}" aria-label="Notifications ${esc(t.label)}">${ICON.bell}</button></div>`;
   if (s === 'bad') {
     const cut = f.broken && f.broken !== 'first';
-    h += `<div><div class="hero-time"><span class="strike">${f.plan}</span><b class="bad">${f.absent ? 'Pas de train' : badText(f)}</b></div>${f.cause ? `<div class="muted">${esc(f.cause)}</div>` : ''}</div>`;
+    h += `<div><div class="hero-time"><span class="strike">${f.plan}</span><b class="bad ${cut ? 'long' : ''}">${f.absent ? 'Pas de train' : badText(f)}</b></div>${f.cause ? `<div class="muted">${esc(f.cause)}</div>` : ''}</div>`;
     if (cut) h += changeLine(f);
     h += f.aboard || (!b && f.via?.next) ? rescue(f) : b ? `<div class="best-line"><span>Meilleur choix : <strong>${b.dep}</strong>${viaText(b)} ${voie(b)}</span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>` : '<div class="muted">Pas d’autre train dans les 2 h.</div>';
   } else if (f.aboard) {
     const { via } = f;
-    h += `<div><div class="muted">Change à ${esc(via.name)}</div><div class="hero-time">${via.delay ? `<span class="strike">${via.planDep}</span>` : ''}<b class="${s}">${via.dep}</b></div><div class="row"><span class="muted">→ ${f.arr} · ${vehicle(via)}</span>${voie(via)}</div></div>
+    h += `<div><div class="muted">Correspondance à ${esc(via.name)}</div><div class="hero-time">${via.delay ? `<span class="strike">${via.planDep}</span>` : ''}<b class="${s}">${via.dep}</b></div><div class="row"><span class="muted">→ ${f.arr} · ${vehicle(via)}</span>${voie(via)}</div></div>
       <div class="foot"><span>Descends à <strong>${via.arr}</strong> ${voie({ track: via.arrTrack })}</span><span class="arr">Arrivée ${f.door}</span></div>`;
   } else {
     const sub = [`→ ${f.arr}`, f.via ? '' : vehicle(f), s === 'warn' && esc(f.cause)].filter(Boolean).join(' · ');
@@ -298,7 +298,7 @@ function pauseBox(until) {
 }
 
 /** Le même réglage pour les trajets habituels (configuration et réglages) et la recherche ponctuelle. */
-const allowChanges = (direct) => `<div class="toggles"><div class="tg">${ICON.change}<span class="col"><span class="semi">Autoriser les correspondances</span><span class="muted small">${direct ? 'Trains directs seulement' : 'Trajets avec un changement compris'}</span></span><button class="sw" role="switch" aria-checked="${!direct}" aria-label="Autoriser les correspondances" data-act="direct"><span></span></button></div></div>`;
+const allowChanges = (direct) => `<div class="toggles"><div class="tg">${ICON.change}<span class="col"><span class="semi">Autoriser les correspondances</span><span class="muted small">${direct ? 'Trains directs seulement' : 'Une correspondance au plus'}</span></span><button class="sw" role="switch" aria-checked="${!direct}" aria-label="Autoriser les correspondances" data-act="direct"><span></span></button></div></div>`;
 
 function viewSettings(t) {
   const n = t.notif, until = pausedUntil();
@@ -312,7 +312,7 @@ function viewSettings(t) {
   h += `<div class="box"><span class="semi">Jours</span><div class="days">${DAYS.map((d, i) => `<button class="chip" aria-pressed="${n.days[i]}" aria-label="${d}" data-act="day" data-v="${i}">${d[0].toUpperCase()}</button>`).join('')}</div></div>`;
   h += '</div>';
   h += allowChanges(config.direct);
-  if (changes) h += `<div class="box"><span class="col"><span class="semi">Temps pour changer de train</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
+  if (changes) h += `<div class="box"><span class="col"><span class="semi">Temps de correspondance</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
@@ -371,7 +371,7 @@ function viewFound() {
   if (a.uic === b.uic) return '<p class="muted">Choisis deux gares différentes.</p>';
   if (!board) return alert || '<p class="muted">Recherche des trains…</p>';
   const rides = nextRides(board, at, Date.now(), search.direct);
-  if (!rides.length) return `${alert}<p>Aucun train ${search.direct ? 'direct trouvé.' : 'trouvé, direct ou avec un changement.'}</p>`;
+  if (!rides.length) return `${alert}<p>Aucun train ${search.direct ? 'direct trouvé.' : 'trouvé, direct ou avec une correspondance.'}</p>`;
   let day = null;
   return `${alert}<div>${age(board)}</div>` + rides.map((t, i) => {
     const first = t.best && i > 0; // sinon, ça se voit déjà
@@ -416,7 +416,7 @@ async function loadTrains() {
       const near = l.reduce((m, x) => (!m || off(x) < off(m) ? x : m), null);
       if (near) pick(t, near); else t.fav = null;
     });
-    if (lists.some((l) => !l.length)) c.error = c.direct ? 'Aucun train direct entre ces deux gares.' : 'Aucun train entre ces deux gares, même avec un changement.';
+    if (lists.some((l) => !l.length)) c.error = c.direct ? 'Aucun train direct entre ces deux gares.' : 'Aucun train entre ces deux gares, même avec une correspondance.';
   } catch (e) { c.error = e.message || 'Le serveur ne répond pas.'; }
   if (cfg === c) { render(); scrollToPick(); }
 }

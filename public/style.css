@@ -38,15 +38,16 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .card.warn { border: 2px solid var(--warn-line); } .card.bad { border: 2px solid var(--bad-line); }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.card-head > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-head > div { min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.pill.big { padding: 8px 14px; font-size: 17px; font-weight: 700; }
+.pill.big { white-space: normal; padding: 8px 14px; font-size: 17px; font-weight: 700; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.gone, .pill.plan { background: var(--soft); color: var(--muted); }
 .dir { font-size: 13px; font-weight: 600; color: var(--muted); }
 .hero-time { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .hero-time b { font-size: 64px; font-weight: 700; letter-spacing: -2.5px; line-height: 1; }
 .hero-time b.warn { color: var(--warn); } .hero-time b.bad { color: var(--bad); font-size: 38px; letter-spacing: -1px; }
+.hero-time b.long { font-size: 28px; letter-spacing: -.6px; }
 .hero-time + div { margin-top: 6px; }
 .strike { text-decoration: line-through; color: var(--muted); } .hero-time .strike { font-size: 22px; }
 .foot { display: flex; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }

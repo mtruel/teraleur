@@ -325,10 +325,10 @@ test('notifications d’un trajet avec changement', () => {
     prev = next && JSON.parse(JSON.stringify(next));
   }
   assert.deepEqual(out, [
-    ['07:50 à l’heure', 'Pars 07:36 · Change à Milieu : 07:55 → 07:58'],
-    ['Correspondance 07:58 → 08:03 · +5 min', 'Pars 07:36 · Change à Milieu : 07:55 → 08:03'],
+    ['07:50 à l’heure', 'Pars 07:36 · Correspondance à Milieu : 07:55 → 07:58'],
+    ['Correspondance 07:58 → 08:03 · +5 min', 'Pars 07:36 · Correspondance à Milieu : 07:55 → 08:03'],
     ['Correspondance de 07:58 trop juste', 'Meilleur choix : 07:51 via Milieu · Pars 07:37'],
-    ['07:50 de nouveau à l’heure', 'Pars 07:36 · Change à Milieu : 07:55 → 07:58'],
+    ['07:50 de nouveau à l’heure', 'Pars 07:36 · Correspondance à Milieu : 07:55 → 07:58'],
     ['Correspondance de 07:58 supprimée', 'Prends le 08:06 à Milieu, arrivée 08:09'],
   ]);
 });
@@ -336,7 +336,7 @@ test('notifications d’un trajet avec changement', () => {
 test('le serveur garde la gare et l’heure du second train, sans son nom', () => {
   const t = { ...wire(), via: { uic: HUB, dep: 478 } };
   assert.deepEqual(cleanTrains([{ ...t, via: { ...t.via, name: 'Milieu' } }]), [t]);
-  assert.throws(() => cleanTrains([{ ...t, via: { uic: A, dep: 478 } }]), /changement/);
+  assert.throws(() => cleanTrains([{ ...t, via: { uic: A, dep: 478 } }]), /correspondance/);
 });
 
 // --- Recherche ponctuelle ---

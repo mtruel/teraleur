@@ -25,7 +25,7 @@ export function compose(m, trip, now) {
 /** Trajet habituel avec un changement : dire lequel des deux trains bouge, et si la correspondance tient. */
 function composeChange({ event, fav }, trip, best, pars) {
   const { via } = fav, at = trip?.via?.name ? ` à ${trip.via.name}` : '', plan = hhmm(fav.plan);
-  const start = fav.aboard ? '' : `${pars(fav.dep)} · `, change = `Change${at} : ${hhmm(via.arr)} → ${hhmm(via.dep)}`;
+  const start = fav.aboard ? '' : `${pars(fav.dep)} · `, change = `Correspondance${at} : ${hhmm(via.arr)} → ${hhmm(via.dep)}`;
   const what = {
     first: `${plan} supprimé`, second: `Correspondance de ${hhmm(via.planDep)} supprimée`,
     missed: `Correspondance de ${hhmm(via.planDep)} ${via.dep < via.arr ? 'ratée' : 'trop juste'}`,
