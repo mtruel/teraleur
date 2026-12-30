@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, epoch, hhmm } from '../server/time.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { compose } from '../public/message.js';
+import { addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
+import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
+import { board, dayTrains } from '../server/board.js';
+import { decide, payload, watch } from '../server/notify.js';
 import { readAlerts } from '../server/realtime.js';
-import { currentView, tripDay, viewJson } from '../server/trips.js';
-import { decide, watch } from '../server/notify.js';
-import { cleanConfig } from '../server/store.js';
+import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
 
 const A = '87000001', B = '87000002', DAY = '20270105'; // un mardi
 const at = (h, m, day = DAY) => epoch(day, h * 3600 + m * 60);
@@ -23,7 +28,8 @@ const rt = (spec = {}, alerts = {}) => ({
   })),
 });
 const none = { fresh: true, at: 0, alerts: new Map(), updates: new Map() };
-const see = (r, now = at(7, 10), t = trip()) => viewJson(tripDay(t, direct, r, DAY, now), now);
+const trains = (r, now, day = DAY, d = direct) => dayTrains(d, r, A, B, day, now);
+const see = (r, now = at(7, 10), t = trip()) => viewJson(tripDay(t, trains(r, now), DAY, now), now);
 
 test('train à l’heure', () => {
   const v = see(rt());
@@ -63,7 +69,7 @@ test('gare sautée = train supprimé', () => {
 
 test('jour sans ce train', () => {
   const day = addDays(DAY, 1), d = [T(9, 2, [day])];
-  const v = viewJson(tripDay(trip(), d, none, day, at(18, 0)), at(18, 0));
+  const v = viewJson(tripDay(trip(), trains(none, at(18, 0), day, d), day, at(18, 0)), at(18, 0));
   assert.deepEqual([v.fav.absent, v.dayLabel, v.best.dep], [true, 'demain', '09:02']);
 });
 
@@ -76,8 +82,8 @@ test('info trafic : suppression annoncée la veille, avec la cause', () => {
 
 test('le trajet passe au prochain jour coché une heure après le départ', () => {
   const fri = '20270108', mon = '20270111', d = [T(8, 2, [fri, '20270109', mon])];
-  assert.equal(currentView(trip(), d, none, at(8, 30, fri)).day, fri);
-  assert.equal(currentView(trip(), d, none, at(9, 3, fri)).day, mon);
+  assert.equal(currentView(trip(), board(d, none, A, B, at(8, 30, fri)), at(8, 30, fri)).day, fri);
+  assert.equal(currentView(trip(), board(d, none, A, B, at(9, 3, fri)), at(9, 3, fri)).day, mon);
 });
 
 test('changement d’heure', () => {
@@ -98,8 +104,8 @@ function play(steps, notif) {
   const t = trip(notif), out = [];
   let prev;
   for (const [h, m, r] of steps) {
-    const now = at(h, m), { message, next } = decide('before', t, tripDay(t, direct, r, DAY, now), prev, now);
-    if (message) out.push(message.title);
+    const now = at(h, m), v = favDay(t.fav, trains(r, now), DAY, now), { event, next } = decide('before', t, v, prev, now);
+    if (event) out.push(compose(JSON.parse(JSON.stringify(payload(event, t, v))), t, now).title);
     prev = next && JSON.parse(JSON.stringify(next));
   }
   return out;
@@ -122,15 +128,80 @@ test('temps réel absent : on le dit une fois, à mi-chemin', () => {
 
 test('résumé de la veille', () => {
   const now = at(18, 0, '20270104'), r = { ...none, alerts: new Map([['882', [{ header: 'Travaux : Votre TER du 05/01 sera supprimé.', text: '' }]]]) };
-  const v = tripDay(trip(), direct, r, DAY, now), d = decide('veille', trip(), v, undefined, now);
-  assert.equal(d.message.title, 'Demain : 08:02 supprimé · travaux');
-  assert.equal(decide('veille', trip(), v, d.next, now).message, null);
-  assert.equal(decide('veille', trip(), tripDay(trip(), direct, none, DAY, now), undefined, now).message, null);
+  const v = favDay(482, trains(r, now), DAY, now), d = decide('veille', trip(), v, undefined, now);
+  assert.equal(compose(payload(d.event, trip(), v), trip(), now).title, 'Demain : 08:02 supprimé · travaux');
+  assert.equal(decide('veille', trip(), v, d.next, now).event, null);
+  assert.equal(decide('veille', trip(), favDay(482, trains(none, now), DAY, now), undefined, now).event, null);
 });
 
-test('configuration : champs inconnus retirés, valeurs invalides refusées', () => {
-  const st = new Map([[A, { uic: A, name: 'A' }], [B, { uic: B, name: 'B' }]]);
-  assert.equal(cleanConfig({ trips: [{ ...trip(), x: 1 }] }, st).trips[0].x, undefined);
-  assert.throws(() => cleanConfig({ trips: [{ ...trip(), fav: '8' }] }, st), /Horaire/);
-  assert.throws(() => cleanConfig({ trips: [{ ...trip(), to: { uic: A } }] }, st), /identiques/);
+test('le téléphone complète la notification avec son temps de trajet', () => {
+  const now = at(7, 40), t = trip(), v = favDay(t.fav, trains(rt({ T82: 'x' }), now), DAY, now), m = payload('bad', t, v);
+  assert.equal(compose(m, t, now).body, 'Meilleur choix : 08:17 · Pars 08:03'); // 07:47 n'est plus attrapable
+  assert.equal(compose(m, { ...t, before: { min: 1 } }, now).body, 'Meilleur choix : 07:47 · Pars 07:42');
+  assert.equal(compose(m, undefined, now).title, '08:02 supprimé'); // réglages effacés du téléphone
+});
+
+test('une notification tient dans la limite de 4 Ko', () => {
+  const now = at(7, 0), busy = Array.from({ length: 150 }, (_, i) => T(7, i));
+  const v = favDay(482, trains(none, now, DAY, busy), DAY, now);
+  v.fav.cause = 'é'.repeat(70);
+  assert.ok(Buffer.byteLength(JSON.stringify(payload('bad', trip(), v))) < 2000);
+});
+
+test('copie hors ligne : on ne dit plus « à l’heure », mais un retard connu reste affiché', () => {
+  const now = at(7, 10), t = trip();
+  const copy = (r) => ({ ...board(direct, r, A, B, now), updatedAt: now });
+  assert.equal(currentView(t, copy(rt()), now).state, 'ok');
+  assert.equal(currentView(t, copy(rt()), at(7, 30)).state, 'plan');
+  assert.equal(currentView(t, copy(rt({ T82: 10 })), at(7, 30)).state, 'warn');
+});
+
+test('heures de Paris sur un téléphone réglé ailleurs', () => {
+  assert.equal(new Date(epoch('20270705', 8 * 3600)).toISOString(), '2027-07-05T06:00:00.000Z');
+  assert.equal(dayOf(Date.UTC(2027, 0, 4, 23, 30)), DAY);
+  assert.equal(weekday(DAY), 1);
+});
+
+const wire = (t = trip()) => ({ id: t.id, from: A, to: B, fav: t.fav, notif: t.notif });
+const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'p', auth: 'a' } });
+const tmp = (state) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terraleur-'));
+  if (state) fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
+  return dir;
+};
+
+test('le serveur ne garde que les trains à surveiller', () => {
+  assert.deepEqual(cleanTrains([{ ...wire(), label: 'Aller', before: { mode: 'velo', min: 10 }, after: { min: 5 } }]), [wire()]);
+  assert.throws(() => cleanTrains([{ ...wire(), fav: '8' }]), /Horaire/);
+  assert.throws(() => cleanTrains([{ ...wire(), to: A }]), /Gares/);
+});
+
+test('abonnement : seulement vers un vrai service push', () => {
+  assert.deepEqual(cleanSub({ ...sub(1), expirationTime: null }), sub(1));
+  for (const endpoint of ['http://fcm.googleapis.com/x', 'https://192.168.1.60/x', 'https://evilgoogleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'x']) {
+    assert.throws(() => cleanSub({ ...sub(1), endpoint }), /Abonnement/);
+  }
+});
+
+test('téléphones : mise à jour, remplacement, oubli', () => {
+  const dir = tmp(), st = new Store(dir), a = hashOf('a'), b = hashOf('b');
+  st.put(a, sub(1), [wire()], 0);
+  st.data.phones[a].sent.x = { last: 'ok' };
+  st.put(a, sub(1), [wire(trip({ lead: 90 }))], 0);
+  assert.deepEqual([st.data.phones[a].trains[0].notif.lead, st.data.phones[a].sent.x.last], [90, 'ok']);
+  st.put(b, sub(1), [wire()], 0); // même appareil, nouveau secret
+  assert.deepEqual(Object.keys(new Store(dir).data.phones), [b]);
+  st.purge(89 * 86_400_000);
+  assert.equal(Object.keys(st.data.phones).length, 1);
+  st.purge(91 * 86_400_000);
+  assert.equal(Object.keys(st.data.phones).length, 0);
+});
+
+test('reprise de la v0 : les alertes continuent, la configuration est effacée du serveur', () => {
+  const dir = tmp({ code: 'c', secret: 's', vapid: { publicKey: 'pub', privateKey: 'priv' }, config: { trips: [trip()] }, subs: [sub(1)], sent: { k: { last: 'ok' } } });
+  const st = new Store(dir), raw = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), [p] = Object.values(st.data.phones);
+  assert.deepEqual([st.data.vapid.publicKey, p.trains[0].walk, p.sent.k.last], ['pub', 10, 'ok']);
+  assert.doesNotMatch(raw, /"(label|mode|config|code|secret|name)"/);
+  st.put(hashOf('a'), sub(1), [wire()]); // le téléphone ouvre la nouvelle version
+  assert.deepEqual(Object.values(st.data.phones).map((x) => [x.trains[0].walk, x.sent.k.last]), [[undefined, 'ok']]);
 });

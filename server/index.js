@@ -1,16 +1,17 @@
-import './time.js';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import zlib from 'node:zlib';
 import * as webpush from 'web-push';
+import { compose } from '../public/message.js';
+import { MIN, addDays, dayOf, epoch, minutesToHhmm, weekday } from '../public/time.js';
+import { favDay } from '../public/trips.js';
+import { board, dayTrains } from './board.js';
 import { Timetable } from './gtfs.js';
-import { decide, watch } from './notify.js';
+import { decide, payload, watch } from './notify.js';
 import { Realtime } from './realtime.js';
-import { Store, cleanConfig } from './store.js';
-import { MIN, addDays, dayOf, epoch, minutesToHhmm, weekday } from './time.js';
-import { currentView, tripDay, viewJson } from './trips.js';
+import { Store, cleanSub, cleanTrains, hashOf } from './store.js';
 
 const PORT = +(process.env.PORT || 8080);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -19,8 +20,6 @@ const CACHE = process.env.CACHE_DIR || DATA; // export SNCF, retéléchargeable
 const PUBLIC = path.resolve(import.meta.dirname, '../public');
 
 const store = new Store(DATA);
-const CODE = process.env.ACCESS_CODE || store.data.code;
-const OPEN = CODE === 'off'; // seulement derrière un réseau privé (LAN, VPN)
 const timetable = new Timetable(CACHE);
 const realtime = new Realtime();
 let ready = false;
@@ -33,44 +32,52 @@ const vapidDetails = {
   publicKey: store.data.vapid.publicKey, privateKey: store.data.vapid.privateKey,
 };
 
-/** Envoie à tous les appareils. Renvoie le nombre d'envois acceptés. */
-async function push(message, { url, tag }) {
-  let ok = 0;
-  const gone = new Set();
-  await Promise.all(store.data.subs.map(async (sub) => {
-    try {
-      await webpush.sendNotification(sub, JSON.stringify({ ...message, url, tag }), { vapidDetails, TTL: 1800, urgency: 'high', timeout: 15_000 });
-      ok++;
-    } catch (e) {
-      if (e.statusCode === 404 || e.statusCode === 410) gone.add(sub.endpoint);
-      else console.warn('Envoi push refusé :', e.statusCode ?? e.message);
-    }
-  }));
-  if (gone.size) { store.data.subs = store.data.subs.filter((s) => !gone.has(s.endpoint)); store.save(); }
-  return ok;
+/** Envoie à un téléphone. Le contenu est chiffré pour lui seul. Renvoie vrai si l'envoi est accepté. */
+async function push(id, message) {
+  const { sub } = store.data.phones[id];
+  try {
+    await webpush.sendNotification(sub, JSON.stringify(message), { vapidDetails, TTL: 1800, urgency: 'high', timeout: 15_000 });
+    return true;
+  } catch (e) {
+    if (e.statusCode === 404 || e.statusCode === 410) store.remove(id); // appli désinstallée ou abonnement renouvelé
+    else console.warn('Envoi push refusé :', e.statusCode ?? e.message);
+    return false;
+  }
+}
+
+/** Trains directs, ou aucun si une gare n'est plus dans l'export. */
+const directOf = async (from, to) => (timetable.stations.has(from) && timetable.stations.has(to) ? timetable.direct(from, to) : []);
+
+async function checkTrain(id, train, now) {
+  const w = watch(train, now);
+  if (!w) return;
+  const list = dayTrains(await directOf(train.from, train.to), await realtime.get(), train.from, train.to, w.day, now);
+  const view = favDay(train.fav, list, w.day, now);
+  const phone = store.data.phones[id], key = `${train.id}|${w.kind}|${w.day}`;
+  if (!phone?.trains.includes(train)) return; // modifié entre-temps : on verra à la prochaine minute
+  const { event, next } = decide(w.kind, train, view, phone.sent[key], now);
+  if (event) {
+    let message = payload(event, train, view);
+    // Téléphone encore sur la v0 : il attend le texte tout prêt.
+    if (train.walk !== undefined) message = { ...compose(message, { before: { min: train.walk } }, now), url: `/#trip/${train.id}`, tag: `${train.id}-${w.day}` };
+    if (!await push(id, message)) return; // rien n'est parti : on réessaie à la prochaine minute
+    console.log(`Notification envoyée (${event})`);
+  }
+  if (JSON.stringify(next) !== JSON.stringify(phone.sent[key])) {
+    phone.sent[key] = next;
+    const limit = addDays(dayOf(now), -2);
+    for (const k of Object.keys(phone.sent)) if (k.split('|')[2] < limit) delete phone.sent[k];
+    // Le téléphone a pu se réenregistrer pendant l'envoi : ce qui vient d'être signalé reste signalé.
+    if (store.data.phones[id]) store.data.phones[id].sent = phone.sent;
+    store.save();
+  }
 }
 
 async function checkAlerts(now = Date.now()) {
-  if (!store.data.config || !store.data.subs.length) return;
-  for (const trip of store.data.config.trips) {
-    const w = watch(trip, now);
-    if (!w) continue;
-    const direct = await timetable.direct(trip.from.uic, trip.to.uic);
-    const view = tripDay(trip, direct, await realtime.get(), w.day, now);
-    const key = `${trip.id}|${w.kind}|${w.day}`;
-    const { message, next } = decide(w.kind, trip, view, store.data.sent[key], now);
-    if (message) {
-      const sent = await push(message, { url: `/#trip/${trip.id}`, tag: `${trip.id}-${w.day}` });
-      if (!sent) continue; // rien n'est parti : on réessaie à la prochaine minute
-      console.log(`Notification (${trip.id}) : ${message.title}`);
-    }
-    if (JSON.stringify(next) !== JSON.stringify(store.data.sent[key])) {
-      store.data.sent[key] = next;
-      const limit = addDays(dayOf(now), -2);
-      for (const k of Object.keys(store.data.sent)) if (k.split('|')[2] < limit) delete store.data.sent[k];
-      store.save();
-    }
-  }
+  store.purge(now);
+  await Promise.all(Object.entries(store.data.phones).map(async ([id, { trains }]) => {
+    for (const train of trains) await checkTrain(id, train, now).catch((e) => console.error('Vérification des alertes :', e));
+  }));
 }
 
 async function alertLoop() {
@@ -97,16 +104,6 @@ async function timetableLoop() {
   }
 }
 
-// --- Accès ---------------------------------------------------------------------------------------
-
-const session = crypto.createHmac('sha256', store.data.secret).update(CODE).digest('hex');
-const same = (a, b) => {
-  const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
-  return crypto.timingSafeEqual(h(a), h(b));
-};
-const loggedIn = (req) => OPEN || same(/(?:^|;\s*)session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1] ?? '', session);
-let failures = [];
-
 // --- API -----------------------------------------------------------------------------------------
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -118,17 +115,16 @@ async function body(req) {
   try { return JSON.parse(raw); } catch { throw new HttpError(400, 'JSON invalide'); }
 }
 
-async function getState() {
-  const { config } = store.data, now = Date.now();
-  if (!config) return { config: null, trips: [], vapid: vapidDetails.publicKey };
-  const rt = await realtime.get();
-  const trips = await Promise.all(config.trips.map(async (trip) => {
-    const direct = await timetable.direct(trip.from.uic, trip.to.uic);
-    return { id: trip.id, view: viewJson(currentView(trip, direct, rt, now), now) };
-  }));
-  // Le prochain trajet d'abord ; un trajet dont le train est parti passe après.
-  trips.sort((a, b) => (a.view?.gone ?? true) - (b.view?.gone ?? true) || (a.view?.sort ?? 0) - (b.view?.sort ?? 0));
-  return { config, trips, vapid: vapidDetails.publicKey, updatedAt: rt.at || null, fresh: rt.fresh };
+/** Un téléphone n'est connu que par un secret qu'il a tiré au hasard ; seule son empreinte est gardée. */
+function phoneOf(req) {
+  const secret = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization || '')?.[1];
+  if (!secret) throw new HttpError(401, 'Téléphone non identifié');
+  return hashOf(secret);
+}
+
+async function getBoard(from, to) {
+  if (![from, to].every((s) => /^\d{8}$/.test(s)) || from === to) throw new HttpError(400, 'Gares invalides');
+  return board(await directOf(from, to), await realtime.get(), from, to, Date.now());
 }
 
 /** Trains d'un jour de semaine ordinaire, pour choisir son favori. */
@@ -148,40 +144,32 @@ async function getTrains(from, to) {
   });
 }
 
-async function api(req, url, res) {
-  const route = `${req.method} ${url.pathname}`;
-  if (route === 'POST /api/login') {
-    failures = failures.filter((t) => t > Date.now() - 10 * MIN);
-    if (failures.length >= 20) throw new HttpError(429, 'Trop d’essais, réessaie dans 10 minutes');
-    if (!same((await body(req)).code?.trim?.() ?? '', CODE)) { failures.push(Date.now()); throw new HttpError(403, 'Code incorrect'); }
-    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `session=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${secure}`);
-    return {};
-  }
-  if (!loggedIn(req)) throw new HttpError(401, 'Code d’accès requis');
+async function api(req, url) {
   if (!ready) throw new HttpError(503, 'Chargement des horaires SNCF, encore quelques secondes');
-  switch (route) {
-    case 'GET /api/state': return getState();
-    case 'GET /api/stations': return timetable.search((url.searchParams.get('q') || '').slice(0, 60));
-    case 'GET /api/trains': return getTrains(url.searchParams.get('from'), url.searchParams.get('to'));
-    case 'PUT /api/config': {
-      const input = await body(req);
-      try { store.data.config = cleanConfig(input, timetable.stations); } catch (e) { throw new HttpError(400, e.message); }
-      store.save();
-      return getState();
-    }
-    case 'POST /api/push': {
-      const s = await body(req);
-      if (!/^https:\/\//.test(s?.endpoint) || !s.keys?.p256dh || !s.keys?.auth) throw new HttpError(400, 'Abonnement invalide');
-      const sub = { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } };
-      store.data.subs = [...store.data.subs.filter((x) => x.endpoint !== sub.endpoint), sub].slice(-10);
-      store.save();
+  const q = (name) => url.searchParams.get(name) || '';
+  switch (`${req.method} ${url.pathname}`) {
+    case 'GET /api/key': return { vapid: vapidDetails.publicKey };
+    case 'GET /api/stations': return timetable.search(q('q').slice(0, 60));
+    case 'GET /api/trains': return getTrains(q('from'), q('to'));
+    case 'GET /api/board': return getBoard(q('from'), q('to'));
+    case 'PUT /api/watch': {
+      const id = phoneOf(req), input = await body(req);
+      let sub, trains;
+      try { sub = cleanSub(input?.sub); trains = cleanTrains(input?.trains); } catch (e) { throw new HttpError(400, e.message); }
+      if (!store.put(id, sub, trains)) throw new HttpError(503, 'Ce serveur suit déjà trop de téléphones');
       return {};
     }
-    case 'POST /api/push/test': {
-      const sent = await push({ kind: 'ok', title: 'Les notifications marchent', body: 'Tu seras prévenu ici.' }, { url: '/', tag: 'test' });
-      if (!sent) throw new HttpError(502, 'Aucun appareil n’a accepté la notification');
-      return { sent };
+    case 'DELETE /api/watch': store.remove(phoneOf(req)); return {};
+    case 'POST /api/watch/seen': { // une notification s'est affichée : le téléphone est toujours là
+      const phone = store.data.phones[phoneOf(req)];
+      if (phone) { phone.seen = Date.now(); store.save(); }
+      return {};
+    }
+    case 'POST /api/watch/test': {
+      const id = phoneOf(req);
+      if (!store.data.phones[id]) throw new HttpError(404, 'Aucune notification n’est activée');
+      if (!await push(id, { event: 'test' })) throw new HttpError(502, 'Le service de notification a refusé l’envoi');
+      return {};
     }
   }
   throw new HttpError(404, 'Introuvable');
@@ -206,9 +194,9 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthz') { res.writeHead(ready ? 200 : 503); return res.end(ready ? 'ok' : 'chargement'); }
     if (!url.pathname.startsWith('/api/')) return serveFile(url, res);
-    const data = await api(req, url, res);
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(data));
+    const json = JSON.stringify(await api(req, url)), zip = json.length > 2000 && /\bgzip\b/.test(req.headers['accept-encoding']);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(zip && { 'Content-Encoding': 'gzip' }) });
+    res.end(zip ? zlib.gzipSync(json) : json);
   } catch (e) {
     if (!e.status) console.error(e);
     res.writeHead(e.status || 500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -216,11 +204,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Terraleur écoute sur http://${HOST}:${PORT}`);
-  if (OPEN) console.log('Aucun code d’accès : à réserver à un réseau privé.');
-  else if (!process.env.ACCESS_CODE) console.log(`Code d'accès : ${CODE}`);
-});
+server.listen(PORT, HOST, () => console.log(`Terraleur écoute sur http://${HOST}:${PORT}`));
 // Les écritures sont synchrones : on peut s'arrêter tout de suite.
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));
 timetableLoop();

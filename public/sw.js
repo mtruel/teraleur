@@ -1,12 +1,15 @@
+import { compose } from './message.js';
+
 // Change ce numéro quand la liste SHELL change.
-const CACHE = 'trajets-1';
-const SHELL = ['/', '/app.js', '/style.css', '/manifest.webmanifest', '/inter.woff2', '/icons/icon-192.png'];
+const CACHE = 'trajets-2';
+const PHONE = 'telephone'; // copie des réglages déposée par l'appli : un service worker ne lit pas localStorage
+const SHELL = ['/', '/app.js', '/message.js', '/trips.js', '/time.js', '/style.css', '/manifest.webmanifest', '/inter.woff2', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== PHONE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Réseau d'abord, copie locale si le serveur ne répond pas. L'API n'est jamais mise en cache ici.
@@ -27,13 +30,22 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
+/** {secret, trips} : ce que l'appli a déposé pour les notifications. */
+const phone = async () => (await (await caches.open(PHONE)).match('/phone'))?.json().catch(() => null);
+
 self.addEventListener('push', (e) => {
-  const m = e.data?.json() ?? { kind: 'plan', title: 'Trajets' };
-  e.waitUntil(self.registration.showNotification(m.title, {
-    body: m.body || '', icon: `/icons/${m.kind}.png`, badge: '/icons/badge.png', lang: 'fr',
-    tag: m.tag, renotify: !!m.tag, // la nouvelle info remplace l'ancienne du même trajet, et sonne
-    data: { url: m.url || '/' },
-  }));
+  e.waitUntil((async () => {
+    const m = e.data?.json() ?? { event: 'test' }, me = await phone().catch(() => null);
+    const { kind, title, body } = compose(m, me?.trips.find((t) => t.id === m.id), Date.now());
+    const tag = m.id ? `${m.id}-${m.day}` : m.event;
+    await self.registration.showNotification(title, {
+      body, icon: `/icons/${kind}.png`, badge: '/icons/badge.png', lang: 'fr',
+      tag, renotify: true, // la nouvelle info remplace l'ancienne du même trajet, et sonne
+      data: { url: m.id ? `/#trip/${m.id}` : '/' },
+    });
+    // Le serveur oublie les téléphones muets : on lui dit que celui-ci reçoit toujours.
+    if (me) await fetch('/api/watch/seen', { method: 'POST', headers: { Authorization: `Bearer ${me.secret}` } }).catch(() => {});
+  })());
 });
 
 self.addEventListener('notificationclick', (e) => {

@@ -1,7 +1,7 @@
 // Temps réel SNCF (GTFS-RT, toute la France) : retards et suppressions, plus les messages d'info trafic.
 import bindings from 'gtfs-realtime-bindings';
 import { uicOf } from './gtfs.js';
-import { MIN } from './time.js';
+import { MIN } from '../public/time.js';
 
 const { FeedMessage } = bindings.transit_realtime;
 const BASE = 'https://proxy.transport.data.gouv.fr/resource/';
