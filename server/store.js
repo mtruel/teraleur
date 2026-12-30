@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as webpush from 'web-push';
+import { CHANGE } from '../public/trips.js';
 
 const MAX_PHONES = 500;
 const IDLE_DAYS = 90; // un téléphone qui n'a ni ouvert l'appli ni affiché de notification depuis est oublié
@@ -90,7 +91,7 @@ export function cleanTrains(input) {
     if (!Array.isArray(n.days) || n.days.length !== 7) throw new Error('Jours invalides');
     if (n.pauseUntil && !/^\d{4}-\d\d-\d\d$/.test(n.pauseUntil)) throw new Error('Date de pause invalide');
     return {
-      id: t.id, from: t.from, to: t.to, fav: int(t.fav, 0, 1439, 'Horaire'),
+      id: t.id, from: t.from, to: t.to, fav: int(t.fav, 0, 1439, 'Horaire'), change: int(t.change ?? CHANGE, 1, 45, 'Temps de correspondance'),
       notif: {
         before: !!n.before, ontime: !!n.ontime, veille: !!n.veille, lead: int(n.lead, 15, 180, 'Délai'),
         days: n.days.map(Boolean), pauseUntil: n.pauseUntil || null,

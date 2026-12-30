@@ -1,10 +1,13 @@
-// Trains directs entre deux gares, horaires et temps réel réunis. Rien ici ne dépend de la personne.
+// Trains entre deux gares, directs ou avec un changement, horaires et temps réel réunis. Rien ici ne dépend de la personne.
 import { MIN, addDays, dayOf, epoch } from '../public/time.js';
+import { CHANGE } from '../public/trips.js';
 import { numOf, readAlerts } from './realtime.js';
 
+const MAX_WAIT = 45; // minutes d'attente au plus entre les deux trains
+const GAIN = 5;      // un changement doit faire arriver au moins 5 min plus tôt qu'un direct
 const DAYS = 8; // aujourd'hui et les 7 jours suivants : assez pour trouver le prochain jour coché
 
-/** Tous les trains du jour `day`, avec temps réel. */
+/** Les trains de `direct` le jour `day`, avec temps réel. */
 export function dayTrains(direct, rt, from, to, day, now) {
   const today = dayOf(now), out = [];
   // Un départ après minuit appartient au service de la veille (heure GTFS ≥ 24:00).
@@ -43,9 +46,43 @@ export function dayTrains(direct, rt, from, to, day, now) {
   return out;
 }
 
+/**
+ * Trajets avec un changement qui valent la peine. Seules les heures réelles comptent : un premier train
+ * en retard peut casser une correspondance, un second en retard peut la sauver.
+ */
+function dayChanges(vias, direct, rt, from, to, day, now, change) {
+  const all = [], minute = (ms) => Math.floor(ms / MIN); // comme à l'écran
+  for (const { uic, name, first, second } of vias) {
+    const next = dayTrains(second, rt, uic, to, day, now).filter((t) => !t.cancelled);
+    for (const f of dayTrains(first, rt, from, uic, day, now)) {
+      if (f.cancelled) continue;
+      let s = null;
+      for (const t of next) {
+        const wait = minute(t.dep) - minute(f.arr);
+        if (wait >= change && wait <= MAX_WAIT && (!s || t.arr < s.arr)) s = t;
+      }
+      if (s) all.push({ ...f, mode: f.mode === 'car' ? 'car' : s.mode, planArr: s.planArr, arr: s.arr, live: f.live && s.live, cause: f.cause ?? s.cause, via: { name, arr: f.arr, dep: s.dep, num: s.num } });
+    }
+  }
+  // Partir plus tôt pour arriver plus tard, ou à peine plus tôt qu'un direct, ne sert à rien.
+  const running = direct.filter((t) => !t.cancelled);
+  let earliest = Infinity;
+  return all.sort((p, q) => q.dep - p.dep || p.arr - q.arr).filter((c) => {
+    if (c.arr >= earliest || running.some((t) => t.dep >= c.dep && t.arr < c.arr + GAIN * MIN)) return false;
+    earliest = c.arr;
+    return true;
+  });
+}
+
+/** Tout ce qui permet de faire le trajet le jour `day`. `routes` : voir Timetable.routes. `change` : minutes pour changer. */
+export function dayList({ direct, vias }, rt, from, to, day, now, change = CHANGE) {
+  const trains = dayTrains(direct, rt, from, to, day, now);
+  return [...trains, ...dayChanges(vias, trains, rt, from, to, day, now, change)];
+}
+
 /** Tous les trains des prochains jours : c'est le téléphone qui choisit ce qu'il en montre. */
-export function board(direct, rt, from, to, now) {
+export function board(routes, rt, from, to, now, change) {
   const today = dayOf(now);
-  const days = Object.fromEntries(Array.from({ length: DAYS }, (_, i) => addDays(today, i)).map((day) => [day, dayTrains(direct, rt, from, to, day, now)]));
+  const days = Object.fromEntries(Array.from({ length: DAYS }, (_, i) => addDays(today, i)).map((day) => [day, dayList(routes, rt, from, to, day, now, change)]));
   return { days, updatedAt: rt.at || null, fresh: rt.fresh };
 }

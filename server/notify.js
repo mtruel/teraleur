@@ -47,7 +47,7 @@ export function payload(event, trip, { day, fav, trains }) {
   if (event === 'bad' || event === 'veille') {
     m.alts = trains.filter((t) => !t.cancelled && !t.gone)
       .sort((a, b) => Math.abs(a.arr - fav.planArr) - Math.abs(b.arr - fav.planArr)).slice(0, MAX_ALTS)
-      .map((t) => [Math.round(t.dep / MIN), Math.round(t.arr / MIN)]);
+      .map((t) => [Math.round(t.dep / MIN), Math.round(t.arr / MIN), t.via?.name]);
   }
   return m;
 }

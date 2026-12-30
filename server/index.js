@@ -8,8 +8,8 @@ import zlib from 'node:zlib';
 import * as webpush from 'web-push';
 import { compose } from '../public/message.js';
 import { MIN, addDays, dayOf, epoch, minutesToHhmm, weekday } from '../public/time.js';
-import { favDay } from '../public/trips.js';
-import { board, dayTrains } from './board.js';
+import { CHANGE, favDay } from '../public/trips.js';
+import { board, dayList } from './board.js';
 import { Timetable } from './gtfs.js';
 import { decide, payload, watch } from './notify.js';
 import { Realtime } from './realtime.js';
@@ -50,7 +50,7 @@ async function push(id, message) {
 async function checkTrain(id, train, now) {
   const w = watch(train, now);
   if (!w) return;
-  const list = dayTrains(timetable.direct(train.from, train.to), await realtime.get(), train.from, train.to, w.day, now);
+  const list = dayList(timetable.routes(train.from, train.to), await realtime.get(), train.from, train.to, w.day, now, train.change);
   const view = favDay(train.fav, list, w.day, now);
   const phone = store.data.phones[id], key = `${train.id}|${w.kind}|${w.day}`;
   if (!phone?.trains.includes(train)) return; // modifié entre-temps : on verra à la prochaine minute
@@ -134,15 +134,16 @@ function limitNew(req) {
   newcomers.set(who, n);
 }
 
-async function getBoard(from, to) {
+async function getBoard(from, to, change) {
   if (![from, to].every((s) => /^\d{8}$/.test(s)) || from === to) throw new HttpError(400, 'Gares invalides');
-  return board(timetable.direct(from, to), await realtime.get(), from, to, Date.now());
+  if (!/^\d{1,2}$/.test(change)) throw new HttpError(400, 'Temps de correspondance invalide');
+  return board(timetable.routes(from, to), await realtime.get(), from, to, Date.now(), +change);
 }
 
 /** Trains d'un jour de semaine ordinaire, pour choisir son favori. */
 function getTrains(from, to) {
   if (!timetable.stations.has(from) || !timetable.stations.has(to) || from === to) throw new HttpError(400, 'Gares invalides');
-  const direct = timetable.direct(from, to), today = dayOf(Date.now());
+  const { direct } = timetable.routes(from, to), today = dayOf(Date.now());
   let trains = [];
   for (let i = 0; i < 14; i++) {
     const day = addDays(today, i);
@@ -163,7 +164,7 @@ async function api(req, url) {
     case 'GET /api/key': return { vapid: vapidDetails.publicKey };
     case 'GET /api/stations': return timetable.search(q('q').slice(0, 60));
     case 'GET /api/trains': return getTrains(q('from'), q('to'));
-    case 'GET /api/board': return getBoard(q('from'), q('to'));
+    case 'GET /api/board': return getBoard(q('from'), q('to'), q('change') || String(CHANGE));
     case 'PUT /api/watch': {
       const id = phoneOf(req), input = await body(req);
       let sub, trains;
