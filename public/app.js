@@ -13,7 +13,6 @@ const ICON = {
   bad: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
   plan: '',
   swap: svg('<path d="M7 4v16M3 8l4-4 4 4M17 20V4M21 16l-4 4-4-4"/>'),
-  pause: svg('<path d="M10 5v14M14 5v14"/>'),
   train: svg('<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 17l-2 4M16 17l2 4"/>', label('Train')),
   car: svg('<rect x="4" y="4" width="16" height="13" rx="2"/><path d="M4 11h16M7 17v3M17 17v3"/>', label('Car')),
   pied: svg('<circle cx="13" cy="4" r="2"/><path d="M10 22l2-6-2-3 1-5 3 3h3M8 12l2-4"/>', label('À pied')),
@@ -41,6 +40,7 @@ let offline = false, waiting = null;
 let cfg = null;        // configuration en cours de saisie
 let search = null;     // recherche ponctuelle affichée : {stations, at, board, error}, oubliée en quittant l'écran
 let installPrompt = null, pushOn = false;
+let picking = null;    // date de fin de pause en cours de choix
 
 if (!config && load('state')?.config) { config = load('state').config; save('config', config); } // réglages faits avec la v0
 localStorage.removeItem('state');
@@ -190,7 +190,7 @@ function pill(v, big) {
 }
 const vehicle = (t) => `${t.mode === 'car' ? 'Car' : 'TER'} ${esc(t.num)}`;
 const viaText = (t) => (t.via ? ` <span class="small">via ${esc(t.via.name)}</span>` : '');
-const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '');
+const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '') + (v && v.day <= (t.notif.pauseUntil ?? '').replaceAll('-', '') ? ' · alertes en pause' : '');
 
 function bigCard(t, v) {
   const f = v.fav, b = v.best, s = f.gone ? 'gone' : v.state;
@@ -255,15 +255,27 @@ function status(t) {
 const chips = (list, on, attrs) => `<div class="chips">${list.map(([k, text]) => `<button class="chip" aria-pressed="${on === k}" ${attrs} data-v="${k}">${text}</button>`).join('')}</div>`;
 const tabs = (cur, act) => `<div class="tabs" role="tablist">${(cfg ?? config).trips.map((t) => `<button role="tab" aria-selected="${t.id === cur}" data-act="${act}" data-id="${t.id}">${esc(t.label)}</button>`).join('')}</div>`;
 
+/** Fin de la pause en cours, sinon null. La pause vaut pour tous les trajets. */
+const pausedUntil = () => config.trips.map((t) => t.notif.pauseUntil).filter((d) => d >= inDays(0)).sort().at(-1) ?? null;
+const dateText = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function pauseBox(until) {
+  if (until) return `<div class="box paused"><span class="col"><strong>Alertes en pause</strong><span>Jusqu’au ${dateText(until)} inclus</span></span><button class="btn" data-act="resume">Reprendre</button></div>`;
+  const pick = picking === null ? '' : `<div class="pause-pick"><label class="field">Dernier jour sans alerte<input type="date" id="pause-date" value="${picking}" min="${inDays(0)}"></label><button class="btn primary" data-act="pause-set">Mettre en pause</button></div>`;
+  return `<div class="box"><span class="semi">Mettre les alertes en pause</span>
+    <div class="chips"><button class="chip" data-act="pause">Jusqu’à demain inclus</button><button class="chip" data-act="pause-pick" aria-expanded="${picking !== null}">Choisir une date</button></div>${pick}</div>`;
+}
+
 function viewSettings(t) {
-  const n = t.notif;
+  const n = t.notif, until = pausedUntil();
   const sw = (key, title, hint) => `<div class="tg"><span class="col"><span class="semi">${title}</span><span class="muted small">${hint}</span></span><button class="sw" role="switch" aria-checked="${!!n[key]}" aria-label="${title}" data-act="toggle" data-v="${key}"><span></span></button></div>`;
-  let h = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">${esc(t.label)} · ${hm(t.fav)}</h2></div>${tabs(t.id, 'tab')}`;
+  let h = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">Réglages</h2></div>`;
   h += pushOn ? '' : '<div class="box"><span><strong>Notifications coupées sur cet appareil.</strong></span><button class="btn primary" data-act="push">Activer les notifications</button></div>';
+  h += pauseBox(until) + tabs(t.id, 'tab') + `<div class="group${until ? ' off' : ''}"${until ? ' inert' : ''}><span class="semi">${esc(t.label)} · ${hm(t.fav)}</span>`;
   h += `<div class="toggles">${sw('before', 'Retard ou suppression', 'Avant le départ')}${sw('ontime', 'À l’heure', 'Quand tout va bien')}${sw('veille', 'La veille', 'Train supprimé demain · dès 18:00')}</div>`;
   h += `<div class="box"><span class="semi">Me prévenir avant le départ</span>${chips(LEADS, n.lead, 'data-act="lead"')}</div>`;
   h += `<div class="box"><span class="semi">Jours</span><div class="days">${DAYS.map((d, i) => `<button class="chip" aria-pressed="${n.days[i]}" aria-label="${d}" data-act="day" data-v="${i}">${d[0].toUpperCase()}</button>`).join('')}</div></div>`;
-  h += `<div class="toggles"><div class="tg">${ICON.pause}<span class="col"><span class="semi">Pause</span><span class="muted small">${n.pauseUntil ? 'Jusqu’au (inclus)' : 'Vacances, télétravail'}</span></span>${n.pauseUntil ? `<input type="date" aria-label="Pause jusqu’au" value="${n.pauseUntil}" data-act="pause-date">` : ''}<button class="sw" role="switch" aria-checked="${!!n.pauseUntil}" aria-label="Pause" data-act="pause"><span></span></button></div></div>`;
+  h += '</div>';
   h += `<div class="box"><span class="col"><span class="semi">Temps pour changer de train</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
@@ -425,23 +437,29 @@ function render() {
 
 /** Nouvelles données : on met l'écran à jour sans interrompre une saisie. */
 function tick() {
-  if (cfg) return;
+  if (cfg || picking !== null) return;
   if (search && document.getElementById('found')) paintFound(); else render();
 }
 
 window.addEventListener('hashchange', () => {
+  picking = null;
   if (cfg && location.hash !== '#config') cfg = null; // retour Android : on quitte la configuration
   render(); window.scrollTo(0, 0);
 });
 
-async function saveNotif(change) {
-  const [, id] = location.hash.slice(1).split('/'), next = structuredClone(config);
-  change((next.trips.find((t) => t.id === id) ?? next.trips[0]).notif);
+function saveNotif(change) {
+  const [, id] = location.hash.slice(1).split('/');
+  return saveTrips((trips) => change((trips.find((t) => t.id === id) ?? trips[0]).notif));
+}
+async function saveTrips(change) {
+  const next = structuredClone(config);
+  change(next.trips);
   config = next; save('config', config); render();
   try { await syncPush(); }
   catch (e) { flash(!(e instanceof TypeError) ? e.message : 'Enregistré sur le téléphone. Les notifications suivront au retour du réseau.'); }
   render();
 }
+const pauseAll = (day) => { picking = null; return saveTrips((trips) => trips.forEach((t) => { t.notif.pauseUntil = day; })); };
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 
 function stationsChanged() {
@@ -456,7 +474,17 @@ const ACTIONS = {
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),
   change: (d) => { config = { ...config, change: +d.v }; save('config', config); render(); return refresh(); },
   day: (d) => saveNotif((n) => { n.days[+d.v] = !n.days[+d.v]; }),
-  pause: () => saveNotif((n) => { n.pauseUntil = n.pauseUntil ? null : inDays(7); }),
+  pause: () => pauseAll(inDays(1)),
+  'pause-pick': () => {
+    picking = picking === null ? inDays(7) : null; render();
+    // Une fois le champ dessiné, sinon le calendrier s'ouvre dans un coin. Sans calendrier, le champ visible suffit.
+    requestAnimationFrame(() => requestAnimationFrame(() => { try { document.getElementById('pause-date')?.showPicker(); } catch { /* rien */ } }));
+  },
+  'pause-set': () => {
+    if (!(picking >= inDays(0))) throw new Error('Choisis une date à partir d’aujourd’hui');
+    return pauseAll(picking);
+  },
+  resume: () => pauseAll(null),
   push: async () => { await enablePush(); render(); flash('Notifications activées'); },
   test: async () => { await call('POST', 'watch/test'); },
   install: async () => { await installPrompt.prompt(); installPrompt = null; render(); },
@@ -490,7 +518,6 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('change', (e) => {
   if (e.target.dataset.act === 'search-time' && e.target.value) { search.at = nextAt(e.target.value, Date.now()); paintFound(); }
-  if (e.target.dataset.act === 'pause-date' && e.target.value) saveNotif((n) => { n.pauseUntil = e.target.value; });
 });
 
 // Un appui sur une gare déjà remplie la sélectionne : on tape directement la nouvelle.
@@ -498,6 +525,7 @@ document.addEventListener('focusin', (e) => { if (e.target.dataset.st) e.target.
 
 let searchTimer;
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'pause-date') { picking = e.target.value; return; }
   const i = e.target.dataset.st;
   if (i === undefined) return;
   (cfg ?? search).stations[i] = null;

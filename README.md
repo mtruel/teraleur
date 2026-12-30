@@ -10,6 +10,7 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
   Tout est calculé sur les heures réelles, retards compris.
 - **Chercher un autre trajet** : les prochains trains entre deux gares, maintenant ou à partir d'une heure choisie,
   retards et changements compris. Seule la dernière recherche est retenue, sur le téléphone.
+- **Pause** : en haut des réglages, coupe toutes les alertes jusqu'à demain ou jusqu'à une date choisie, incluse.
 - **Notifications** : une par événement. À l'heure, retard, suppression, retour à la normale, et la veille à partir de 18 h si le train de demain est supprimé.
 
 ## Lancer
