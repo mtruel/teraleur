@@ -1,9 +1,9 @@
 import { compose } from './message.js';
 
 // Change ce numéro quand la liste SHELL change.
-const CACHE = 'trajets-3';
+const CACHE = 'trajets-4';
 const PHONE = 'telephone'; // copie des réglages déposée par l'appli : un service worker ne lit pas localStorage
-const SHELL = ['/', '/app.js', '/message.js', '/trips.js', '/search.js', '/time.js', '/style.css', '/manifest.webmanifest', '/inter.woff2', '/icons/icon-192.png'];
+const SHELL = ['/', '/app.js', '/message.js', '/trips.js', '/search.js', '/privacy.js', '/time.js', '/style.css', '/manifest.webmanifest', '/inter.woff2', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -34,6 +34,7 @@ Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTP
 | `DATA_DIR` | `./data` | `state.json` : clés d'envoi, abonnements et trains à surveiller. À sauvegarder, à garder privé |
 | `CACHE_DIR` | `DATA_DIR` | Export des horaires, retéléchargeable |
 | `VAPID_SUBJECT` | adresse du dépôt | Contact transmis au service push |
+| `LEGAL_EDITOR`, `LEGAL_CONTACT`, `LEGAL_HOST` | vides | Mentions légales affichées par l'appli : éditeur, contact, hébergeur. `\n` pour aller à la ligne. À remplir avant d'ouvrir au public |
 
 ## Vie privée
 
@@ -46,6 +47,8 @@ Une appli web fermée ne peut pas vérifier les trains de façon fiable, donc si
 - ce qui a déjà été signalé, pour ne pas le répéter.
 
 Chaque téléphone se fait reconnaître par un secret aléatoire dont le serveur ne garde que l'empreinte (SHA-256). L'entrée est supprimée quand toutes les alertes sont coupées, quand l'abonnement expire, ou après 90 jours sans ouverture de l'appli ni notification. Le contenu des notifications est chiffré de bout en bout entre le serveur et le téléphone (Web Push).
+
+La page « Confidentialité et mentions légales » (`public/privacy.js`, à l'adresse `/#confidentialite`) dit tout cela aux utilisateurs et permet de tout effacer, sur le téléphone et sur le serveur. Elle suppose un accès par Cloudflare et une sauvegarde chiffrée gardée 30 jours au plus, sur le serveur et chez OVHcloud : **la corriger si le code ou l'hébergement change**.
 
 ## Sur Internet
 
