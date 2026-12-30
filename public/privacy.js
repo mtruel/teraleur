@@ -25,5 +25,5 @@ export function viewPrivacy(legal, erasing, esc) {
     <p>Le traitement repose sur le service que vous demandez (article 6.1.b du RGPD) et, pour l’adresse IP, sur l’intérêt légitime (article 6.1.f). Vous pouvez adresser une réclamation à la ${link('https://www.cnil.fr/fr/plaintes', 'CNIL')}.</p>`)
   + box('Mentions légales', `<p>TERaleur est une application personnelle, gratuite et indépendante de la SNCF.</p>
     <dl>${field('Éditeur et responsable des données', legal?.editor)}${field('Contact', legal?.contact)}${field('Hébergeur', legal?.host)}</dl>
-    <p>Les horaires proviennent de la ${link('https://transport.data.gouv.fr/datasets/horaires-sncf', 'SNCF, via transport.data.gouv.fr')} (licence ODbL). Ils sont donnés à titre indicatif : en cas de doute, veuillez suivre les annonces en gare. Le ${link('https://github.com/mtruel/terraleur', 'code source')} est public.</p>`);
+    <p>Les horaires proviennent de la ${link('https://transport.data.gouv.fr/datasets/horaires-sncf', 'SNCF, via transport.data.gouv.fr')} (licence ODbL). Ils sont donnés à titre indicatif : en cas de doute, veuillez suivre les annonces en gare. Le ${link('https://github.com/mtruel/teraleur', 'code source')} est public.</p>`);
 }
