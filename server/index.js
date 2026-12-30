@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import * as webpush from 'web-push';
 import { compose } from '../public/message.js';
@@ -45,13 +47,10 @@ async function push(id, message) {
   }
 }
 
-/** Trains directs, ou aucun si une gare n'est plus dans l'export. */
-const directOf = async (from, to) => (timetable.stations.has(from) && timetable.stations.has(to) ? timetable.direct(from, to) : []);
-
 async function checkTrain(id, train, now) {
   const w = watch(train, now);
   if (!w) return;
-  const list = dayTrains(await directOf(train.from, train.to), await realtime.get(), train.from, train.to, w.day, now);
+  const list = dayTrains(timetable.direct(train.from, train.to), await realtime.get(), train.from, train.to, w.day, now);
   const view = favDay(train.fav, list, w.day, now);
   const phone = store.data.phones[id], key = `${train.id}|${w.kind}|${w.day}`;
   if (!phone?.trains.includes(train)) return; // modifié entre-temps : on verra à la prochaine minute
@@ -122,15 +121,28 @@ function phoneOf(req) {
   return hashOf(secret);
 }
 
+/** Freine l'inscription en masse de faux téléphones. Les adresses restent en mémoire, une heure au plus. */
+const NEW_PER_HOUR = 20; // large : un opérateur mobile partage une adresse entre plusieurs abonnés
+let newcomers = new Map(), hour = 0;
+function limitNew(req) {
+  const now = Math.floor(Date.now() / 3600_000);
+  if (now !== hour) { newcomers = new Map(); hour = now; }
+  const ip = req.headers['cf-connecting-ip']; // posé par Cloudflare ; absent en accès direct (LAN, VPN)
+  if (!ip) return;
+  const who = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip, n = (newcomers.get(who) ?? 0) + 1;
+  if (n > NEW_PER_HOUR) throw new HttpError(429, 'Trop de nouveaux téléphones depuis cette connexion, réessaie dans une heure');
+  newcomers.set(who, n);
+}
+
 async function getBoard(from, to) {
   if (![from, to].every((s) => /^\d{8}$/.test(s)) || from === to) throw new HttpError(400, 'Gares invalides');
-  return board(await directOf(from, to), await realtime.get(), from, to, Date.now());
+  return board(timetable.direct(from, to), await realtime.get(), from, to, Date.now());
 }
 
 /** Trains d'un jour de semaine ordinaire, pour choisir son favori. */
-async function getTrains(from, to) {
+function getTrains(from, to) {
   if (!timetable.stations.has(from) || !timetable.stations.has(to) || from === to) throw new HttpError(400, 'Gares invalides');
-  const direct = await timetable.direct(from, to), today = dayOf(Date.now());
+  const direct = timetable.direct(from, to), today = dayOf(Date.now());
   let trains = [];
   for (let i = 0; i < 14; i++) {
     const day = addDays(today, i);
@@ -156,13 +168,14 @@ async function api(req, url) {
       const id = phoneOf(req), input = await body(req);
       let sub, trains;
       try { sub = cleanSub(input?.sub); trains = cleanTrains(input?.trains); } catch (e) { throw new HttpError(400, e.message); }
+      if (!store.knows(id, sub)) limitNew(req);
       if (!store.put(id, sub, trains)) throw new HttpError(503, 'Ce serveur suit déjà trop de téléphones');
       return {};
     }
     case 'DELETE /api/watch': store.remove(phoneOf(req)); return {};
     case 'POST /api/watch/seen': { // une notification s'est affichée : le téléphone est toujours là
       const phone = store.data.phones[phoneOf(req)];
-      if (phone) { phone.seen = Date.now(); store.save(); }
+      if (phone) store.touch(phone);
       return {};
     }
     case 'POST /api/watch/test': {
@@ -177,14 +190,29 @@ async function api(req, url) {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
-function serveFile(url, res) {
-  let file;
-  try { file = path.join(PUBLIC, path.normalize(decodeURIComponent(url.pathname))); } catch { throw new HttpError(400, 'Adresse invalide'); }
-  if (url.pathname === '/') file = path.join(PUBLIC, 'index.html');
-  if (!file.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(file)] || !fs.existsSync(file)) throw new HttpError(404, 'Introuvable');
-  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)], 'Cache-Control': 'no-cache' });
-  res.end(fs.readFileSync(file));
+/** Fichiers de l'appli, lus et compressés une fois au démarrage. */
+const files = new Map();
+for (const name of fs.readdirSync(PUBLIC, { recursive: true })) {
+  const type = TYPES[path.extname(name)];
+  if (!type) continue;
+  const raw = fs.readFileSync(path.join(PUBLIC, name)), zip = /png|woff2/.test(type) ? null : zlib.gzipSync(raw, { level: 9 });
+  const etag = `"${crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 16)}"`;
+  files.set('/' + name.replaceAll(path.sep, '/'), { raw, zip, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: etag, ...(zip && { Vary: 'Accept-Encoding' }) } });
 }
+files.set('/', files.get('/index.html'));
+
+function serveFile(req, res, pathname) {
+  const f = files.get(pathname);
+  if (!f) throw new HttpError(404, 'Introuvable');
+  // Un proxy qui recompresse rend l'ETag « faible » (W/) : même contenu pour nous.
+  if ((req.headers['if-none-match'] || '').replace('W/', '') === f.headers.ETag) { res.writeHead(304, f.headers); return res.end(); }
+  const zip = f.zip && acceptsGzip(req);
+  res.writeHead(200, { ...f.headers, ...(zip && { 'Content-Encoding': 'gzip' }) });
+  res.end(zip ? f.zip : f.raw);
+}
+
+const acceptsGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding']);
+const gzip = promisify(zlib.gzip);
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
@@ -193,10 +221,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthz') { res.writeHead(ready ? 200 : 503); return res.end(ready ? 'ok' : 'chargement'); }
-    if (!url.pathname.startsWith('/api/')) return serveFile(url, res);
-    const json = JSON.stringify(await api(req, url)), zip = json.length > 2000 && /\bgzip\b/.test(req.headers['accept-encoding']);
+    if (!url.pathname.startsWith('/api/')) return serveFile(req, res, url.pathname);
+    const json = JSON.stringify(await api(req, url)), zip = json.length > 2000 && acceptsGzip(req);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(zip && { 'Content-Encoding': 'gzip' }) });
-    res.end(zip ? zlib.gzipSync(json) : json);
+    res.end(zip ? await gzip(json) : json);
   } catch (e) {
     if (!e.status) console.error(e);
     res.writeHead(e.status || 500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

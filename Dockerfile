@@ -10,4 +10,5 @@ USER node
 VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=5s --start-period=90s --start-interval=1s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
-CMD ["node", "server/index.js"]
+# Tas plafonné : sans limite, Node laisse grossir la mémoire avant de la nettoyer.
+CMD ["node", "--max-old-space-size=192", "--max-semi-space-size=4", "server/index.js"]
