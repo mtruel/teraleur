@@ -115,3 +115,6 @@ input[type=date], input[type=time] { height: 44px; border-radius: 12px; border: 
 .box.paused { flex-direction: row; align-items: center; background: var(--warn-bg); color: var(--warn); border: 2px solid var(--warn-line); } .box.paused .btn { width: auto; flex-shrink: 0; background: var(--card); color: var(--fg); }
 .pause-pick { display: flex; flex-direction: column; gap: 12px; }
 .group { display: flex; flex-direction: column; gap: 18px; } .group.off { opacity: .4; filter: grayscale(1); }
+.legal { display: flex; flex-direction: column; gap: 14px; } .legal h3 { margin: 0; font-size: 17px; } .legal p, .legal dl, .legal dd { margin: 0; }
+.legal a { color: inherit; } .legal dt { font-size: 13px; color: var(--muted); } .legal dd + dt { margin-top: 10px; } .todo { color: var(--warn); }
+.btn.danger { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }

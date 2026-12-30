@@ -7,6 +7,7 @@ import bindings from 'gtfs-realtime-bindings';
 import path from 'node:path';
 import { compose } from '../public/message.js';
 import { addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
+import { viewPrivacy } from '../public/privacy.js';
 import { nextAt, nextRides } from '../public/search.js';
 import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
@@ -226,6 +227,14 @@ test('abonnement : seulement vers un vrai service push', () => {
   for (const endpoint of ['http://fcm.googleapis.com/x', 'https://192.168.1.60/x', 'https://evilgoogleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'x']) {
     assert.throws(() => cleanSub({ ...sub(1), endpoint }), /Abonnement/);
   }
+});
+
+test('mentions légales : ce qui manque se voit, et le texte du serveur ne peut pas injecter de HTML', () => {
+  const esc = (t) => t.replaceAll('<', '&lt;');
+  assert.equal(viewPrivacy({ editor: '', contact: 'x', host: '' }, false, esc).match(/À compléter/g).length, 2);
+  const full = viewPrivacy({ editor: 'A\nB', contact: '<b>', host: 'H' }, false, esc);
+  assert.ok(full.includes('A<br>B') && full.includes('&lt;b>') && !full.includes('À compléter'));
+  assert.ok(!full.includes('data-act="erase"') && viewPrivacy(null, true, esc).includes('data-act="erase"')); // à confirmer d'abord
 });
 
 test('téléphones : mise à jour, remplacement, oubli', () => {

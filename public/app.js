@@ -1,3 +1,4 @@
+import { viewPrivacy } from './privacy.js';
 import { nextAt, nextRides } from './search.js';
 import { hhmm } from './time.js';
 import { CHANGE, MARGIN, currentView, viewJson } from './trips.js';
@@ -43,6 +44,7 @@ let cfg = null;        // configuration en cours de saisie
 let search = null;     // recherche ponctuelle affichée : {stations, at, direct, board, error}, oubliée en quittant l'écran
 let installPrompt = null, pushOn = false;
 let picking = null;    // date de fin de pause en cours de choix
+let legal = null, erasing = false; // page « Confidentialité » : éditeur du serveur, effacement à confirmer
 
 if (!config && load('state')?.config) { config = load('state').config; save('config', config); } // réglages faits avec la v0
 localStorage.removeItem('state');
@@ -166,6 +168,29 @@ let syncing = Promise.resolve();
 /** Met le serveur à jour. L'un après l'autre : le dernier réglage gagne. */
 function syncPush() {
   const run = syncing.then(doSync).finally(() => { pushOn = allowed() && (!watchList().length || !!load('synced')); });
+  syncing = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Efface tout, le serveur d'abord : sans le secret, plus rien ne permettrait d'y retrouver ce téléphone.
+ * Passe par la même file que syncPush, pour qu'un réglage en cours d'envoi ne réinscrive pas le téléphone après coup.
+ */
+function eraseAll() {
+  const run = syncing.then(async () => {
+    try { await call('DELETE', 'watch'); }
+    catch { throw new Error('Rien n’a été effacé : le serveur ne répond pas. Veuillez réessayer dans un moment.'); }
+    // L'adresse d'envoi cesse d'exister : même une vieille sauvegarde restaurée ne pourrait plus écrire ici.
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await (await reg?.pushManager?.getSubscription())?.unsubscribe().catch(() => {});
+    for (const n of await reg?.getNotifications?.() ?? []) n.close();
+    if ('caches' in window) await caches.delete('telephone');
+    localStorage.clear();
+    sessionStorage.setItem('erased', '1');
+    history.replaceState(null, '', '/');
+    location.reload();
+    await new Promise(() => {}); // rien ne doit se réenregistrer avant le rechargement
+  });
   syncing = run.catch(() => {});
   return run;
 }
@@ -318,6 +343,7 @@ function viewSettings(t) {
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
+  h += '<button class="btn" data-go="confidentialite">Confidentialité et mentions légales</button>';
   return h + '<p class="credit">Données : <a href="https://transport.data.gouv.fr/datasets/horaires-sncf" rel="noreferrer">SNCF, via transport.data.gouv.fr</a> (licence ODbL).</p>';
 }
 
@@ -446,6 +472,7 @@ function viewConfig() {
       <div class="list" role="radiogroup" aria-label="Notification à l’heure">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="radio" role="radio" aria-checked="${c.ontime === v}" data-act="ontime" data-v="${v}">${l}<i aria-hidden="true"></i></button>`).join('')}</div>`;
   }
   h += `<div class="bottom"><button class="btn primary tall" id="next" data-act="next" ${ready ? '' : 'disabled'}>${c.step === 4 ? 'C’est parti' : 'Suivant'}</button>`;
+  if (c.step === 1) h += '<p class="credit">Le serveur enregistre le trajet uniquement pour envoyer les notifications. <a href="#confidentialite">Confidentialité et mentions légales</a></p>';
   h += c.step > 1 ? '<button class="btn bare" data-act="prev">Précédent</button>' : c.first ? '' : '<button class="btn bare" data-act="cancel">Annuler</button>';
   return h + '</div></div>';
 }
@@ -472,6 +499,11 @@ async function finishConfig() {
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
+  if (view === 'confidentialite') {
+    $app.innerHTML = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="leave" aria-label="Retour">${ICON.back}</button><h2 class="title2">Confidentialité et mentions légales</h2></div><div class="legal">${viewPrivacy(legal, erasing, esc)}</div>`;
+    if (!legal) call('GET', 'legal').then((l) => { legal = l; if (onPrivacy()) render(); }).catch(() => {});
+    return;
+  }
   S = config && compute();
   if (config ? !S : !vapid) { $app.innerHTML = `<p class="muted">${esc(waiting) || (offline ? 'Le serveur ne répond pas. Nouvel essai dans une minute.' : 'Chargement…')}</p>`; return; }
   if (cfg) { $app.innerHTML = viewConfig(); return; }
@@ -480,6 +512,8 @@ function render() {
   $app.innerHTML = view === 'search' ? viewSearch() : view === 'trip' ? viewTrip(tripOf(id)) : view === 'settings' ? viewSettings(tripOf(id)) : viewHome();
   center(view === 'trip' && `${id} ${viewOf(tripOf(id).id)?.day}`);
 }
+
+const onPrivacy = () => location.hash === '#confidentialite';
 
 /** À l'ouverture d'un trajet, amène ton train au milieu de l'écran. Ensuite, on ne touche plus au défilement. */
 let centered = false;
@@ -490,13 +524,13 @@ function center(key) {
 
 /** Nouvelles données : on met l'écran à jour sans interrompre une saisie. */
 function tick() {
-  if (cfg || picking !== null) return;
+  if (cfg || picking !== null || onPrivacy()) return;
   if (search && document.getElementById('found')) paintFound(); else render();
 }
 
 window.addEventListener('hashchange', () => {
-  picking = null;
-  if (cfg && location.hash !== '#config') cfg = null; // retour Android : on quitte la configuration
+  picking = null; erasing = false;
+  if (cfg && !['#config', '#confidentialite'].includes(location.hash)) cfg = null; // retour Android : on quitte la configuration
   window.scrollTo(0, 0); render();
 });
 
@@ -522,6 +556,9 @@ function stationsChanged() {
 
 const ACTIONS = {
   back: () => { location.hash = ''; },
+  leave: () => { location.hash = cfg ? 'config' : config ? `settings/${config.trips[0].id}` : ''; },
+  'erase-ask': () => { erasing = !erasing; render(); },
+  erase: eraseAll,
   tab: (d) => { history.replaceState(null, '', `#settings/${d.id}`); render(); },
   toggle: (d) => saveNotif((n) => { n[d.v] = !n[d.v]; }),
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),
@@ -605,10 +642,14 @@ window.addEventListener('appinstalled', () => { installPrompt = null; tick(); })
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
 
+// Effacé depuis un autre onglet : ne pas garder ici, puis réenregistrer, ce qui vient de l'être.
+window.addEventListener('storage', (e) => { if (e.key === null) location.reload(); });
+
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.open !== undefined) { cfg = null; location.hash = e.data.open; refresh(); } });
 }
 if (location.hash === '#config') history.replaceState(null, '', '/');
 render();
+if (sessionStorage.getItem('erased')) { sessionStorage.removeItem('erased'); flash('Vos données ont été effacées.'); }
 syncPush().catch(() => {}).then(tick); // l'abonnement a pu être renouvelé par le navigateur
 refresh();
