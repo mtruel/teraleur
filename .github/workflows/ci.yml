@@ -9,10 +9,54 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
-      - run: docker build .
+
+  # Publie l'image que le serveur va chercher : `latest` pour main, `pr-<N>` pour l'aperçu d'une PR.
+  # Une PR venue d'un fork est construite, mais jamais publiée : elle ne doit pas tourner sur le serveur.
+  image:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    concurrency:
+      group: image-${{ github.event.number || github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'latest' }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.number }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" .
+      - name: L'image démarre et charge les horaires
+        run: |
+          docker run -d --name app -e ACCESS_CODE=ci "$IMAGE"
+          for i in $(seq 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' app)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs app; exit 1
+      - name: Publier
+        if: env.PUBLISH == 'true'
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+      - name: Donner le lien de l'aperçu sur la PR
+        if: github.event_name == 'pull_request' && env.PUBLISH == 'true' && vars.PREVIEW_URL
+        env:
+          URL: ${{ vars.PREVIEW_URL }}
+        run: |
+          comments=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '.[].body')
+          grep -qF "Ouvrir l'aperçu" <<< "$comments" && exit 0
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --silent \
+            -f body="**[Ouvrir l'aperçu](${URL/\{number\}/$PR})**, depuis la maison ou par VPN. Il suit chaque push, quelques minutes après les tests."

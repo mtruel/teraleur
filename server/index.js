@@ -219,5 +219,7 @@ server.listen(PORT, HOST, () => {
   console.log(`Terraleur écoute sur http://${HOST}:${PORT}`);
   if (!process.env.ACCESS_CODE) console.log(`Code d'accès : ${CODE}`);
 });
+// Les écritures sont synchrones : on peut s'arrêter tout de suite.
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));
 timetableLoop();
 alertLoop();

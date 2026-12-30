@@ -1,0 +1,24 @@
+name: preview-cleanup
+# À la fermeture d'une PR, retire son image : le serveur supprime alors l'aperçu.
+on:
+  pull_request:
+    types: [closed]
+jobs:
+  image:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: image-${{ github.event.number }}
+      cancel-in-progress: true
+    permissions:
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: pr-${{ github.event.number }}
+      VERSIONS: users/${{ github.repository_owner }}/packages/container/${{ github.event.repository.name }}/versions
+    steps:
+      - run: |
+          # Seulement les versions qui portent cette étiquette et aucune autre, jamais `latest`.
+          ids=$(gh api "$VERSIONS?per_page=100" --jq ".[] | select(.metadata.container.tags == [\"$TAG\"]) | .id")
+          for id in $ids; do gh api -X DELETE "$VERSIONS/$id"; done

@@ -29,6 +29,15 @@ Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTP
 
 `GET /healthz` répond 200 une fois les horaires chargés.
 
+## Déploiement continu
+
+`main` ne change que par pull request. GitHub Actions teste, puis publie une image arm64 sur `ghcr.io/mtruel/terraleur` :
+
+- `latest` à chaque merge dans `main` ;
+- `pr-<N>` à chaque push sur une PR de ce dépôt (pas d'un fork), supprimée à sa fermeture.
+
+Le serveur relève ces images et relance les conteneurs avec Docker Compose. La variable de dépôt `PREVIEW_URL`, avec `{number}` à la place du numéro, ajoute le lien de l'aperçu sur la PR.
+
 ## Données
 
 Horaires (GTFS) et temps réel (GTFS-RT) de la SNCF, via [transport.data.gouv.fr](https://transport.data.gouv.fr/datasets/horaires-sncf), licence ODbL. Aucune clé n'est nécessaire.
