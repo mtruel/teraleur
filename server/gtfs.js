@@ -133,6 +133,7 @@ export class Timetable {
     this.zip = path.join(dir, 'sncf-gtfs.zip');
     this.stations = new Map();
     this.index = null;
+    this.at = 0; // heure (ms) du téléchargement de l'export en service
   }
 
   /** Charge l'export déjà présent sur le disque, ou le télécharge s'il manque ou date de plus de 12 h. */
@@ -168,6 +169,7 @@ export class Timetable {
     if (!index.trip.length) throw new Error('GTFS : aucun train trouvé');
     this.stations = stations;
     this.index = index;
+    this.at = fs.statSync(file).mtimeMs;
   }
 
   search(q, limit = 8) {

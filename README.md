@@ -53,7 +53,13 @@ L'API est ouverte à tous. L'appli est prévue pour passer par un tunnel Cloudfl
 
 Les horaires sont gardés en mémoire sous forme compacte : compter environ 150 Mo.
 
-`GET /healthz` répond 200 une fois les horaires chargés.
+`GET /healthz` répond 200 une fois les horaires chargés : c'est le contrôle du conteneur.
+
+## Surveillance
+
+`GET /status` répond `200 ok` quand tout marche, sinon `503` avec une ligne par problème : horaires SNCF plus mis à jour depuis 36 h, temps réel plus reçu depuis 20 min, trains plus vérifiés depuis 10 min, ou notifications refusées par le service d'envoi (au moins 3 refus de suite, dont un dans la dernière heure). Un refus ne se voit qu'au moment d'envoyer une notification. La page ne contient aucune donnée sur les utilisateurs.
+
+À faire interroger par un outil de surveillance, dont un hors de chez soi : celui qui tourne sur le serveur ne peut pas annoncer sa propre panne.
 
 ## Déploiement continu
 
