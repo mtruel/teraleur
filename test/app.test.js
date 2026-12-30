@@ -208,6 +208,19 @@ test('téléphones : mise à jour, remplacement, oubli', () => {
   assert.equal(Object.keys(st.data.phones).length, 0);
 });
 
+test('téléphone inchangé : rien n’est réécrit, sauf la date une fois par jour', () => {
+  const st = new Store(tmp()), a = hashOf('a');
+  let writes = 0;
+  st.put(a, sub(1), [wire()], 0);
+  st.save = () => { writes++; };
+  st.put(a, sub(1), [wire()], 3600_000);
+  st.touch(st.data.phones[a], 3600_000);
+  assert.equal(writes, 0);
+  st.put(a, sub(1), [wire()], 2 * 86_400_000);
+  assert.deepEqual([writes, st.data.phones[a].seen], [1, 2 * 86_400_000]);
+  assert.deepEqual([st.knows(a, sub(9)), st.knows('x', sub(1)), st.knows('x', sub(9))], [true, true, false]);
+});
+
 test('reprise de la v0 : les alertes continuent, la configuration est effacée du serveur', () => {
   const dir = tmp({ code: 'c', secret: 's', vapid: { publicKey: 'pub', privateKey: 'priv' }, config: { trips: [trip()] }, subs: [sub(1)], sent: { k: { last: 'ok' } } });
   const st = new Store(dir), raw = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), [p] = Object.values(st.data.phones);

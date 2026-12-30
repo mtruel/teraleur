@@ -21,13 +21,26 @@ export class Store {
 
   save() {
     const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
+  }
+
+  /** Ce téléphone, ou le même appareil sous un autre secret, est-il déjà inscrit ? */
+  knows(id, sub) {
+    return !!this.data.phones[id] || Object.values(this.data.phones).some((p) => p.sub.endpoint === sub.endpoint);
+  }
+
+  /** Note que ce téléphone est toujours là. Au jour près : inutile d'écrire sur la carte SD à chaque fois. */
+  touch(phone, now = Date.now()) {
+    if (now - phone.seen < 86_400_000) return;
+    phone.seen = now;
+    this.save();
   }
 
   /** Enregistre un téléphone, ou met à jour ses trains sans oublier ce qui lui a déjà été signalé. */
   put(id, sub, trains, now = Date.now()) {
-    const { phones } = this.data;
+    const { phones } = this.data, known = phones[id];
+    if (known && JSON.stringify([known.sub, known.trains]) === JSON.stringify([sub, trains])) { this.touch(known, now); return true; }
     // Même appareil sous un autre secret (données effacées, ou version précédente de l'appli) : on le remplace.
     const same = Object.keys(phones).find((k) => phones[k].sub.endpoint === sub.endpoint);
     const sent = (phones[id] ?? phones[same])?.sent ?? {};
