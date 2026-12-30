@@ -27,7 +27,10 @@ export function decide(kind, trip, view, prev, now) {
   if (kind === 'veille') return prev || state !== 'bad' ? none : { event: 'veille', next: { last: 'bad' } };
 
   if (fav.gone) return none;
-  const next = { last: state, delay: fav.delay, alerted: !!prev?.alerted };
+  // Avec un changement, ce sont les deux trains et ce qui casse la correspondance qui font l'événement.
+  const delay = !fav.via ? fav.delay : fav.broken ?? `${fav.delay}+${fav.via.delay}`;
+  const next = { last: state, delay, alerted: !!prev?.alerted };
+  if (fav.aboard && state !== 'bad' && !prev) return none; // déjà parti : rien à annoncer si tout suit son cours
   if (state === 'plan') {
     // Le temps réel n'a pas encore ce train. À mi-chemin du départ, mieux vaut le dire que se taire.
     return prev || !n.ontime || now < fav.plan - (n.lead / 2) * MIN ? none : { event: 'plan', next };
@@ -37,14 +40,19 @@ export function decide(kind, trip, view, prev, now) {
     return { event: prev || !n.ontime ? null : 'ok', next };
   }
   if (!n.before) return { event: null, next };
-  if (prev?.alerted && prev.last === state && prev.delay === fav.delay) return none;
+  if (prev?.alerted && prev.last === state && prev.delay === delay) return none;
   return { event: state, next: { ...next, alerted: true } };
 }
 
 /** Ce qui part au téléphone : le train, et de quoi y choisir une alternative. */
 export function payload(event, trip, { day, fav, trains }) {
   const m = { event, id: trip.id, day, fav: { plan: fav.plan, planArr: fav.planArr, dep: fav.dep, delay: fav.delay, absent: !!fav.absent, cause: fav.cause } };
-  if (event === 'bad' || event === 'veille') {
+  if (fav.via) {
+    const { planArr, arr, planDep, dep, delay, next } = fav.via;
+    m.fav.via = { planArr, arr, planDep, dep, delay, next: next && { dep: next.dep, arr: next.arr } };
+    Object.assign(m.fav, { broken: fav.broken, aboard: fav.aboard });
+  }
+  if ((event === 'bad' || event === 'veille') && !fav.aboard) {
     m.alts = trains.filter((t) => !t.cancelled && !t.gone)
       .sort((a, b) => Math.abs(a.arr - fav.planArr) - Math.abs(b.arr - fav.planArr)).slice(0, MAX_ALTS)
       .map((t) => [Math.round(t.dep / MIN), Math.round(t.arr / MIN), t.via?.name]);
