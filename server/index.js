@@ -28,6 +28,8 @@ const timetable = new Timetable(CACHE);
 const realtime = new Realtime();
 const platforms = new Platforms();
 let ready = false;
+/** Mentions légales : propres à qui héberge, donc jamais dans le code. Vides, la page affiche « À compléter ». */
+const legal = Object.fromEntries(['editor', 'contact', 'host'].map((k) => [k, (process.env[`LEGAL_${k.toUpperCase()}`] || '').replaceAll('\\n', '\n')]));
 const health = { started: Date.now(), loop: 0, refusals: 0, refusedAt: 0 };
 
 // --- Notifications -------------------------------------------------------------------------------
@@ -175,6 +177,7 @@ function getTrains(from, to, change) {
 }
 
 async function api(req, url) {
+  if (req.method === 'GET' && url.pathname === '/api/legal') return legal;
   if (!ready) throw new HttpError(503, 'Chargement des horaires SNCF, encore quelques secondes');
   const q = (name) => url.searchParams.get(name) || '';
   switch (`${req.method} ${url.pathname}`) {
