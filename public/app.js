@@ -262,7 +262,7 @@ const dateText = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', {
 function pauseBox(until) {
   if (until) return `<div class="box paused"><span class="col"><strong>Alertes en pause</strong><span>Jusqu’au ${dateText(until)} inclus</span></span><button class="btn" data-act="resume">Reprendre</button></div>`;
   const pick = picking === null ? '' : `<div class="pause-pick"><label class="field">Dernier jour sans alerte<input type="date" id="pause-date" value="${picking}" min="${inDays(0)}"></label><button class="btn primary" data-act="pause-set">Mettre en pause</button></div>`;
-  return `<div class="box"><span class="col"><span class="semi">Mettre les alertes en pause</span><span class="muted small">Vacances, télétravail · aller et retour</span></span>
+  return `<div class="box"><span class="semi">Mettre les alertes en pause</span>
     <div class="chips"><button class="chip" data-act="pause">Jusqu’à demain inclus</button><button class="chip" data-act="pause-pick" aria-expanded="${picking !== null}">Choisir une date</button></div>${pick}</div>`;
 }
 
