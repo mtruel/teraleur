@@ -8,14 +8,15 @@ export function compose(m, trip, now) {
   const { fav } = m, plan = hhmm(fav.plan);
   const pars = (dep) => (trip ? `Pars ${hhmm(leaveAt(dep, trip))}` : '');
   const gone = fav.absent ? 'ne circule pas' : 'supprimé';
-  const alts = (m.alts ?? []).map(([dep, arr]) => ({ dep: dep * MIN, arr: arr * MIN }));
+  const alts = (m.alts ?? []).map(([dep, arr, via]) => ({ dep: dep * MIN, arr: arr * MIN, via }));
   const best = trip && pickBest(alts, fav.planArr, trip, now);
+  const choice = best && `Meilleur choix : ${hhmm(best.dep)}${best.via ? ` via ${best.via}` : ''}`;
   switch (m.event) {
     case 'ok': return { kind: 'ok', title: `${plan} à l’heure`, body: pars(fav.dep) };
     case 'back': return { kind: 'ok', title: `${plan} de nouveau à l’heure`, body: pars(fav.dep) };
     case 'plan': return { kind: 'plan', title: `${plan} prévu · pas de temps réel`, body: pars(fav.dep) };
     case 'warn': return { kind: 'warn', title: `${plan} → ${hhmm(fav.dep)} · +${fav.delay} min`, body: pars(fav.dep) };
-    case 'veille': return { kind: 'bad', title: `Demain : ${plan} ${gone}${fav.cause ? ' · ' + fav.cause.toLowerCase() : ''}`, body: best ? `Meilleur choix : ${hhmm(best.dep)}` : '' };
-    default: return { kind: 'bad', title: `${plan} ${gone}`, body: best ? `Meilleur choix : ${hhmm(best.dep)} · ${pars(best.dep)}` : trip ? 'Pas d’autre train dans les 2 h' : '' };
+    case 'veille': return { kind: 'bad', title: `Demain : ${plan} ${gone}${fav.cause ? ' · ' + fav.cause.toLowerCase() : ''}`, body: choice || '' };
+    default: return { kind: 'bad', title: `${plan} ${gone}`, body: best ? `${choice} · ${pars(best.dep)}` : trip ? 'Pas d’autre train dans les 2 h' : '' };
   }
 }

@@ -73,6 +73,8 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .tr.past { background: var(--soft); } .tr.past b { color: var(--muted); }
 .tr.fav { border: 2px solid var(--fg); } .tr.isbest { border: 2px solid var(--ok); } .tr.cancel { border: 2px solid var(--bad-line); } .tr.cancel b { text-decoration: line-through; color: var(--bad); }
 
+.tr.wrap { flex-wrap: wrap; row-gap: 6px; } .tr .more { flex-basis: 100%; } .first { color: var(--ok); } #found p, #found h3 { margin: 0; } #found h3 { margin-top: 8px; }
+
 .toggles { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
 .tg { display: flex; align-items: center; gap: 12px; padding: 14px 16px; } .tg + .tg { border-top: 1px solid var(--soft); }
 .sw { width: 52px; height: 32px; border-radius: 16px; border: none; background: var(--line-strong); padding: 3px; display: flex; flex-shrink: 0; }
@@ -80,7 +82,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .box { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .days, .chips { display: flex; gap: 6px; } .chip { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line-strong); background: transparent; font-weight: 600; font-size: 14px; color: var(--muted); padding: 0 4px; }
 .chip[aria-pressed="true"] { background: var(--fg); color: var(--on-fg); border-color: transparent; }
-input[type=date] { height: 44px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--bg); padding: 0 12px; }
+input[type=date], input[type=time] { height: 44px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--bg); padding: 0 12px; }
 .credit { font-size: 12px; color: var(--muted); margin: 0; } .credit a { color: inherit; }
 
 .cfg { display: flex; flex-direction: column; gap: 22px; flex: 1; }

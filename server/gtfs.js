@@ -72,6 +72,7 @@ const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().repl
 const own = (str) => Buffer.from(str).toString();
 
 const NO_PICKUP = 1, NO_DROP = 2, CAR = 4;
+const MAX_VIAS = 3; // gares de changement gardées, les plus rapides d'abord
 
 /** Jours de circulation d'un service : un bit par jour. Même usage qu'un Set de "YYYYMMDD". */
 class Dates {
@@ -179,28 +180,49 @@ export class Timetable {
       .map(({ uic, name }) => ({ uic, name }));
   }
 
-  /** Trains directs de `from` vers `to` : [{id, num, mode, dep, arr, dates}] (dep/arr en secondes, dates.has("YYYYMMDD")). */
-  direct(from, to) {
-    const x = this.index, a = x.stops.get(from), b = x.stops.get(to), out = [];
-    if (a === undefined || b === undefined || a === b) return out;
-    const { trip, stop } = x, n = stop.length;
+  /**
+   * De quoi aller de `from` à `to` : {direct, vias}, en un seul parcours des horaires.
+   * Un train : {id, num, mode, dep, arr, dates} (dep/arr en secondes, dates.has("YYYYMMDD")).
+   * `vias` : les gares où changer, [{uic, name, first, second}], sans les trains qui font déjà tout le trajet.
+   */
+  routes(from, to) {
+    const x = this.index, a = x.stops.get(from), b = x.stops.get(to), direct = [], firsts = [], seconds = [];
+    if (a === undefined || b === undefined || a === b) return { direct, vias: [] };
+    const { trip, stop, dep, arr, flags } = x, n = stop.length;
+    const usable = (i, j) => !(flags[i] & NO_PICKUP) && !(flags[j] & NO_DROP);
+    const train = (i, j) => {
+      const t = trip[i];
+      return {
+        id: x.ids.toString('utf8', t ? x.idEnd[t - 1] : 0, x.idEnd[t]), num: x.nums[t],
+        mode: flags[i] & CAR ? 'car' : 'train', dep: dep[i], arr: arr[j], dates: new Dates(x, x.service[t]),
+      };
+    };
     for (let i = 0; i < n; i++) {
       if (stop[i] !== a && stop[i] !== b) continue;
       // Premier passage à l'une des deux gares : c'est le sens du train. On cherche ensuite l'autre.
-      const t = trip[i], first = i;
-      while (i + 1 < n && trip[i + 1] === t) {
-        i++;
-        if (stop[first] !== a || stop[i] !== b) continue;
-        if (!(x.flags[first] & NO_PICKUP) && !(x.flags[i] & NO_DROP)) {
-          out.push({
-            id: x.ids.toString('utf8', t ? x.idEnd[t - 1] : 0, x.idEnd[t]), num: x.nums[t], from, to,
-            mode: x.flags[first] & CAR ? 'car' : 'train', dep: x.dep[first], arr: x.arr[i], dates: new Dates(x, x.service[t]),
-          });
-        }
-        break;
-      }
-      while (i + 1 < n && trip[i + 1] === t) i++;
+      const at = i, t = trip[at];
+      let start = at, other = -1;
+      while (i + 1 < n && trip[i + 1] === t) if (stop[++i] === b && other < 0) other = i;
+      if (stop[at] === b) {
+        while (start && trip[start - 1] === t) start--;
+        seconds.push([start, at]);
+      } else if (other < 0) firsts.push([at, i]);
+      else if (usable(at, other)) direct.push(train(at, other));
     }
-    return out;
+
+    // Gares desservies par les deux moitiés, et le temps de train le plus court de chaque côté.
+    const rideTo = new Map(), rideFrom = new Map();
+    const note = (map, s, ride) => { if (!(map.get(s) <= ride)) map.set(s, ride); };
+    for (const [i, end] of firsts) for (let j = i + 1; j <= end; j++) if (usable(i, j)) note(rideTo, stop[j], arr[j] - dep[i]);
+    for (const [start, j] of seconds) for (let i = start; i < j; i++) if (usable(i, j)) note(rideFrom, stop[i], arr[j] - dep[i]);
+    const ride = (s) => rideTo.get(s) + rideFrom.get(s);
+    const hubs = [...rideTo.keys()].filter((s) => rideFrom.has(s)).sort((p, q) => ride(p) - ride(q)).slice(0, MAX_VIAS);
+    const uics = hubs.length ? [...x.stops.keys()] : [];
+    return { direct, vias: hubs.map((s) => {
+      const via = { uic: uics[s], name: this.stations.get(uics[s])?.name ?? '', first: [], second: [] };
+      for (const [i, end] of firsts) for (let j = i + 1; j <= end; j++) if (stop[j] === s) { if (usable(i, j)) via.first.push(train(i, j)); break; }
+      for (const [start, j] of seconds) for (let i = start; i < j; i++) if (stop[i] === s) { if (usable(i, j)) via.second.push(train(i, j)); break; }
+      return via;
+    }) };
   }
 }

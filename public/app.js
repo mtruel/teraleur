@@ -1,5 +1,6 @@
-import { addDays, dayOf, weekday } from './time.js';
-import { MARGIN, currentView, isPaused, viewJson } from './trips.js';
+import { nextAt, nextRides } from './search.js';
+import { addDays, dayOf, hhmm, weekday } from './time.js';
+import { CHANGE, MARGIN, currentView, isPaused, viewJson } from './trips.js';
 
 const svg = (d, extra = '') => `<svg class="i" viewBox="0 0 24 24" ${extra || 'aria-hidden="true"'}>${d}</svg>`;
 const label = (t) => `role="img" aria-label="${t}"`;
@@ -21,6 +22,7 @@ const ICON = {
 };
 const MODES = [['pied', 'À pied'], ['velo', 'Vélo'], ['trott', 'Trottinette']];
 const LEADS = [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']];
+const CHANGES = [2, 3, 5, 10, 15].map((m) => [m, `${m} min`]);
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
 const $app = document.getElementById('app'), $flash = document.getElementById('flash'), $until = document.getElementById('until');
@@ -31,12 +33,13 @@ const hm = (m) => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(
 const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-let config = load('config');        // {trips: [...]}, seul exemplaire
+let config = load('config');        // {trips: [...], change}, seul exemplaire
 let boards = load('boards') ?? {};  // derniers trains reçus, par trajet « gare-gare »
 let S = null;                       // ce qu'on affiche, calculé à partir des deux
 let vapid = null;                   // clé publique du serveur pour les notifications
 let offline = false, waiting = null;
 let cfg = null;        // configuration en cours de saisie
+let search = null;     // recherche ponctuelle affichée : {stations, at, board, error}, oubliée en quittant l'écran
 let installPrompt = null, pushOn = false;
 
 if (!config && load('state')?.config) { config = load('state').config; save('config', config); } // réglages faits avec la v0
@@ -57,6 +60,7 @@ async function call(method, path, body) {
   return data;
 }
 
+const changeMin = () => config?.change ?? CHANGE; // pour tous les trajets
 const boardKey = (t) => `${t.from.uic}-${t.to.uic}`;
 
 /** Demande tous les trains entre les gares : cette requête ne dit ni lequel est le tien, ni d'où tu pars. */
@@ -64,7 +68,7 @@ async function fetchBoards(trips) {
   const keys = [...new Set(trips.map(boardKey))];
   return Object.fromEntries(await Promise.all(keys.map(async (k) => {
     const [from, to] = k.split('-');
-    return [k, await call('GET', `board?from=${from}&to=${to}`)];
+    return [k, await call('GET', `board?from=${from}&to=${to}&change=${changeMin()}`)];
   })));
 }
 
@@ -99,7 +103,8 @@ async function refresh() {
     if (e.status === 503) { waiting = e.message; setTimeout(refresh, 3000); }
     else offline = true;
   }
-  if (!cfg) render(); // ne pas interrompre une saisie
+  tick();
+  if (search) loadSearch();
 }
 
 let flashTimer;
@@ -138,7 +143,7 @@ async function subscribe() {
 
 /** Tout ce que le serveur garde sur nous, en plus de l'abonnement. Ni noms, ni temps de trajet. */
 const watchList = () => (config?.trips ?? []).filter(({ notif: n }) => n.before || n.ontime || n.veille)
-  .map((t) => ({ id: t.id, from: t.from.uic, to: t.to.uic, fav: t.fav, notif: t.notif }));
+  .map((t) => ({ id: t.id, from: t.from.uic, to: t.to.uic, fav: t.fav, change: changeMin(), notif: t.notif }));
 const allowed = () => canPush() && Notification.permission === 'granted';
 /** Ce que le serveur devrait savoir, ou null s'il ne doit plus rien avoir. */
 const watched = () => { const list = watchList(); return allowed() && list.length ? JSON.stringify(list) : null; };
@@ -170,7 +175,7 @@ async function enablePush() { await askPush(); await syncPush(); }
 const tripOf = (id) => config.trips.find((t) => t.id === id) ?? config.trips[0];
 const viewOf = (id) => S.trips.find((t) => t.id === id)?.view;
 
-function age() {
+function age(S) {
   if (offline) return '<span class="small stale">Hors ligne</span>';
   if (!S.updatedAt) return '<span class="small stale">Pas de temps réel</span>';
   const min = Math.max(0, Math.round((Date.now() - S.updatedAt) / 60000));
@@ -184,6 +189,7 @@ function pill(v, big) {
   return `<span class="${c}">${big && !f.gone ? ICON[v.state] : ''}${text}</span>`;
 }
 const vehicle = (t) => `${t.mode === 'car' ? 'Car' : 'TER'} ${esc(t.num)}`;
+const viaText = (t) => (t.via ? ` <span class="small">via ${esc(t.via.name)}</span>` : '');
 const dirLabel = (t, v) => esc(t.label) + (v?.dayLabel ? ` · ${esc(v.dayLabel)}` : '') + (v && !v.gone && isPaused(t.notif, v.day) ? ' · en pause' : '');
 
 /** Les 3 prochains jours où ce train peut être mis en pause, comme on saute une sonnerie de réveil. */
@@ -220,13 +226,13 @@ function bigCard(t, v) {
     <button class="round flat" data-go="settings/${t.id}" aria-label="Notifications ${esc(t.label)}">${ICON.bell}</button></div>`;
   if (s === 'bad') {
     h += `<div><div class="hero-time"><span class="strike">${f.plan}</span><b class="bad">${f.absent ? 'Pas de train' : 'Supprimé'}</b></div>${f.cause ? `<div class="muted">${esc(f.cause)}</div>` : ''}</div>`;
-    h += b ? `<div class="best-line"><span>Meilleur choix : <strong>${b.dep}</strong></span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>` : '<div class="muted">Pas d’autre train dans les 2 h.</div>';
+    h += b ? `<div class="best-line"><span>Meilleur choix : <strong>${b.dep}</strong>${viaText(b)}</span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>` : '<div class="muted">Pas d’autre train dans les 2 h.</div>';
   } else {
     const sub = [`→ ${f.arr}`, vehicle(f), s === 'warn' && esc(f.cause)].filter(Boolean).join(' · ');
     h += `<div><div class="hero-time">${f.delay ? `<span class="strike">${f.plan}</span>` : ''}<b class="${s}">${f.dep}</b></div><div class="muted">${sub}</div></div>
       <div class="foot"><span>Pars ${f.delay ? `<span class="strike">${f.planLeave}</span> ` : ''}<strong>${f.leave}</strong></span>
       <span class="steps">${ICON[t.before.mode]}<span aria-hidden="true">›</span>${ICON[f.mode]}<span aria-hidden="true">›</span>${ICON[t.after.mode]}</span><span class="arr">Arrivée ${f.door}</span></div>`;
-    if (v.faster && (s === 'warn' || s === 'gone')) h += `<div class="best-line"><span>${s === 'gone' ? 'Prochain' : 'Plus rapide'} : <strong>${b.dep}</strong></span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>`;
+    if (v.faster && (s === 'warn' || s === 'gone')) h += `<div class="best-line"><span>${s === 'gone' ? 'Prochain' : 'Plus rapide'} : <strong>${b.dep}</strong>${viaText(b)}</span><span>Pars ${b.leave} · Arrivée ${b.door}</span></div>`;
   }
   const alt = s === 'warn' || s === 'bad';
   return `${h}<button class="btn ${alt ? 'primary' : ''}" data-go="trip/${t.id}">${alt ? 'Alternatives' : 'Autres trains'}</button>${snoozeButton(t, v)}</section>`;
@@ -238,16 +244,17 @@ function miniCard(t, v) {
 }
 
 function viewHome() {
-  let h = `<header class="top"><div class="t"><h1>Trajets</h1>${age()}</div><button class="round" data-go="settings/${S.trips[0].id}" aria-label="Réglages">${ICON.gear}</button></header>`;
+  let h = `<header class="top"><div class="t"><h1>Trajets</h1>${age(S)}</div><button class="round" data-go="settings/${S.trips[0].id}" aria-label="Réglages">${ICON.gear}</button></header>`;
   S.trips.forEach(({ id, view }, i) => {
     const t = tripOf(id);
     h += !view ? `<section class="card"><span class="dir">${esc(t.label)}</span>Aucun horaire trouvé pour les prochains jours.</section>` : i === 0 ? bigCard(t, view) : miniCard(t, view);
   });
+  h += '<button class="btn" data-go="search">Chercher un autre trajet</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
   return h;
 }
 
-const backRow = (id) => `<div class="back-row"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button>${age()}<button class="round" data-go="settings/${id}" aria-label="Notifications">${ICON.bell}</button></div>`;
+const backRow = (id) => `<div class="back-row"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button>${age(S)}<button class="round" data-go="settings/${id}" aria-label="Notifications">${ICON.bell}</button></div>`;
 
 function viewTrip(t) {
   const v = viewOf(t.id);
@@ -258,12 +265,12 @@ function viewTrip(t) {
     h += `<div class="banner ${v.state}">${ICON[v.state]}<div class="col"><b>${f.plan} ${f.absent ? 'ne circule pas' : v.state === 'bad' ? 'supprimé' : `+${f.delay} min`}</b>${f.cause ? `<span>${esc(f.cause)}</span>` : ''}</div></div>`;
   }
   if (b && (v.faster || v.state === 'warn') && (f.gone || v.state !== 'ok')) {
-    h += `<div class="best"><span class="eyebrow">${f.gone ? 'Prochain possible' : 'Meilleur choix'}</span><div class="row"><span>${b.delay ? `<span class="strike">${b.plan}</span> ` : ''}<b>${b.dep} → ${b.arr}</b></span>${status(b)}</div><div class="row"><span>Pars <strong>${b.leave}</strong></span><span>Arrivée <strong>${b.door}</strong></span></div></div>`;
+    h += `<div class="best"><span class="eyebrow">${f.gone ? 'Prochain possible' : 'Meilleur choix'}</span><div class="row"><span>${b.delay ? `<span class="strike">${b.plan}</span> ` : ''}<b>${b.dep} → ${b.arr}</b></span>${status(b)}</div>${b.via ? `<div>Change à ${esc(b.via.name)} : ${b.via.arr} → ${b.via.dep} (${b.via.wait} min)</div>` : ''}<div class="row"><span>Pars <strong>${b.leave}</strong></span><span>Arrivée <strong>${b.door}</strong></span></div></div>`;
   }
   h += '<div class="list" role="list">' + v.trains.map((t) => {
     const cls = t.cancelled ? 'cancel' : t.gone || t.late ? 'past' : t.fav ? 'fav' : t.best && v.state !== 'ok' && v.state !== 'plan' ? 'isbest' : '';
     const mid = t.cancelled || t.gone ? '' : t.late ? 'Trop tard' : `Pars ${t.leave}`;
-    return `<div class="tr ${cls}" role="listitem"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.plan}</span>` : ''}<b>${t.fav ? '<span aria-label="Ton train">★</span> ' : ''}${t.dep}</b></div><span class="muted small">→ ${t.arr}${t.mode === 'car' ? ' · car' : ''}</span></div><span class="c2">${mid}</span>${status(t)}</div>`;
+    return `<div class="tr ${cls}" role="listitem"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.plan}</span>` : ''}<b>${t.fav ? '<span aria-label="Ton train">★</span> ' : ''}${t.dep}</b></div><span class="muted small">→ ${t.arr}${t.mode === 'car' ? ' · car' : ''}</span>${t.via ? `<span class="muted small">${esc(t.via.name)} ${t.via.arr} → ${t.via.dep}</span>` : ''}</div><span class="c2">${mid}</span>${status(t)}</div>`;
   }).join('') + '</div>';
   return h + snoozeBox(t, v);
 }
@@ -285,10 +292,74 @@ function viewSettings(t) {
   h += `<div class="box"><span class="semi">Me prévenir avant le départ</span>${chips(LEADS, n.lead, 'data-act="lead"')}</div>`;
   h += `<div class="box"><span class="semi">Jours</span><div class="days">${DAYS.map((d, i) => `<button class="chip" aria-pressed="${n.days[i]}" aria-label="${d}" data-act="day" data-v="${i}">${d[0].toUpperCase()}</button>`).join('')}</div></div>`;
   h += `<div class="toggles"><div class="tg">${ICON.pause}<span class="col"><span class="semi">Pause</span><span class="muted small">${n.pauseUntil ? 'Jusqu’au (inclus)' : 'Vacances, télétravail'}</span></span>${n.pauseUntil ? `<input type="date" aria-label="Pause jusqu’au" value="${n.pauseUntil}" data-act="pause-date">` : ''}<button class="sw" role="switch" aria-checked="${!!n.pauseUntil}" aria-label="Pause" data-act="pause"><span></span></button></div></div>`;
+  h += `<div class="box"><span class="col"><span class="semi">Temps pour changer de train</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
   return h + '<p class="credit">Données : <a href="https://transport.data.gouv.fr/datasets/horaires-sncf" rel="noreferrer">SNCF, via transport.data.gouv.fr</a> (licence ODbL).</p>';
+}
+
+// --- Recherche ponctuelle -------------------------------------------------------------------------
+
+const samePair = (a, b) => a?.[0]?.uic === b?.[0]?.uic && a?.[1]?.uic === b?.[1]?.uic;
+
+/** Repart de la dernière recherche, sinon du prochain trajet habituel. Toujours « maintenant ». */
+function openSearch() {
+  const t = tripOf(S.trips[0].id);
+  search = { stations: load('search') ?? [t.from, t.to], at: null, board: null, error: null };
+  loadSearch();
+}
+
+async function loadSearch() {
+  const s = search, asked = [...s.stations], [a, b] = asked;
+  if (a && b && a.uic !== b.uic) {
+    try {
+      const board = await call('GET', `board?from=${a.uic}&to=${b.uic}&change=${changeMin()}`);
+      if (!samePair(s.stations, asked)) return; // gares changées entre-temps
+      s.board = board; s.error = null;
+      save('search', asked); // une seule, la dernière
+    } catch (e) {
+      if (!samePair(s.stations, asked)) return;
+      s.error = e.status ? e.message : 'Le serveur ne répond pas.';
+    }
+  }
+  if (search === s) paintFound();
+}
+
+/** Seulement les résultats : les champs au-dessus sont peut-être en cours de saisie. */
+function paintFound() {
+  const box = document.getElementById('found');
+  if (box) box.innerHTML = viewFound();
+}
+
+const stationFields = (stations) => `<div class="fields"><div>${['Départ', 'Arrivée'].map((l, i) => `<label class="field">${l}<input data-st="${i}" value="${esc(stations[i]?.name)}" placeholder="Nom de la gare" autocomplete="off" enterkeyhint="search"></label><div class="sugg" id="sugg${i}" hidden></div>`).join('')}</div>
+      <button class="round" data-act="swap" aria-label="Inverser les gares">${ICON.swap}</button></div>`;
+
+function viewSearch() {
+  if (!search) openSearch();
+  const { stations, at } = search;
+  return `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="back" aria-label="Retour">${ICON.back}</button><h2 class="title2">Chercher un trajet</h2></div>
+    ${stationFields(stations)}
+    <div class="chips"><button class="chip" aria-pressed="${at === null}" data-act="search-now">Maintenant</button><button class="chip" aria-pressed="${at !== null}" data-act="search-later">À une heure</button>${at === null ? '' : `<input type="time" aria-label="Partir à partir de" value="${hhmm(at)}" data-act="search-time">`}</div>
+    <div id="found" class="list">${viewFound()}</div>`;
+}
+
+function viewFound() {
+  const { stations: [a, b], at, board, error } = search, alert = error ? `<p role="alert">${esc(error)}</p>` : '';
+  if (!a || !b) return '<p class="muted">Choisis deux gares dans la liste.</p>';
+  if (a.uic === b.uic) return '<p class="muted">Choisis deux gares différentes.</p>';
+  if (!board) return alert || '<p class="muted">Recherche des trains…</p>';
+  const rides = nextRides(board, at, Date.now());
+  if (!rides.length) return alert + '<p>Aucun train trouvé, direct ou avec un changement.</p>';
+  let day = null;
+  return `${alert}<div>${age(board)}</div>` + rides.map((t, i) => {
+    const first = t.best && i > 0; // sinon, ça se voit déjà
+    const head = t.day === day ? '' : `<h3 class="dir">${esc(t.day)}</h3>`;
+    day = t.day;
+    const wait = t.cancelled || t.wait >= 60 ? '' : t.wait < 1 ? 'dans moins d’1 min' : `dans ${t.wait} min`;
+    const more = t.cancelled ? esc(t.cause) : t.via ? `Change à ${esc(t.via.name)} : ${hhmm(t.via.arr)} → ${hhmm(t.via.dep)}` : `Direct · ${t.mode === 'car' ? 'car' : 'train'} ${esc(t.num)}`;
+    return `${head}<div class="tr wrap ${t.cancelled ? 'cancel' : t.best ? 'isbest' : ''}"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.planAt}</span>` : ''}<b>${t.depAt}</b></div><span class="muted small">→ ${t.arrAt} · ${t.lasts} min</span></div><span class="c2">${wait}</span>${status(t)}${more || first ? `<span class="more small muted">${first ? '<strong class="first">Arrive en premier</strong> · ' : ''}${more}</span>` : ''}</div>`;
+  }).join('');
 }
 
 // --- Configuration -------------------------------------------------------------------------------
@@ -329,8 +400,7 @@ function viewConfig() {
   let h = `<div class="cfg"><div class="progress" role="img" aria-label="Étape ${c.step} sur 4">${[1, 2, 3, 4].map((i) => `<span class="${i <= c.step ? 'on' : ''}"></span>`).join('')}</div>`, ready = true;
   if (c.step === 1) {
     ready = c.stations.every(Boolean) && c.stations[0].uic !== c.stations[1].uic;
-    h += `<h2>Ton trajet</h2><div class="fields"><div>${['Départ', 'Arrivée'].map((l, i) => `<label class="field">${l}<input data-st="${i}" value="${esc(c.stations[i]?.name)}" placeholder="Nom de la gare" autocomplete="off" enterkeyhint="search"></label><div class="sugg" id="sugg${i}" hidden></div>`).join('')}</div>
-      <button class="round" data-act="swap" aria-label="Inverser les gares">${ICON.swap}</button></div>`;
+    h += `<h2>Ton trajet</h2>${stationFields(c.stations)}`;
   } else if (c.step === 2) {
     const list = c.trains[c.tab], cur = c.trips.find((t) => t.id === c.tab);
     ready = !c.error && c.trips.every((t) => t.fav !== null && c.trains[t.id]);
@@ -358,7 +428,7 @@ async function finishConfig() {
   // La permission doit être demandée dans la foulée de l'appui sur le bouton.
   const asked = askPush().catch((e) => e);
   setBoards(await fetchBoards(c.trips));
-  config = { trips: c.trips };
+  config = { ...config, trips: c.trips };
   save('config', config);
   navigator.storage?.persist?.(); // seul exemplaire : demander au navigateur de ne pas l'effacer
   cfg = null;
@@ -377,7 +447,14 @@ function render() {
   if (config ? !S : !vapid) { $app.innerHTML = `<p class="muted">${esc(waiting) || (offline ? 'Le serveur ne répond pas. Nouvel essai dans une minute.' : 'Chargement…')}</p>`; return; }
   if (cfg) { $app.innerHTML = viewConfig(); return; }
   if (!config) return startConfig();
-  $app.innerHTML = view === 'trip' ? viewTrip(tripOf(id)) : view === 'settings' ? viewSettings(tripOf(id)) : viewHome();
+  if (view !== 'search') search = null;
+  $app.innerHTML = view === 'search' ? viewSearch() : view === 'trip' ? viewTrip(tripOf(id)) : view === 'settings' ? viewSettings(tripOf(id)) : viewHome();
+}
+
+/** Nouvelles données : on met l'écran à jour sans interrompre une saisie. */
+function tick() {
+  if (cfg) return;
+  if (search && document.getElementById('found')) paintFound(); else render();
 }
 
 window.addEventListener('hashchange', () => {
@@ -399,11 +476,17 @@ async function saveTrips(change) {
 const dateText = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 
+function stationsChanged() {
+  if (!cfg) { search.board = search.error = null; loadSearch(); }
+  render();
+}
+
 const ACTIONS = {
   back: () => { location.hash = ''; },
   tab: (d) => { history.replaceState(null, '', `#settings/${d.id}`); render(); },
   toggle: (d) => saveNotif((n) => { n[d.v] = !n[d.v]; }),
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),
+  change: (d) => { config = { ...config, change: +d.v }; save('config', config); render(); return refresh(); },
   day: (d) => saveNotif((n) => { n.days[+d.v] = !n.days[+d.v]; }),
   pause: () => saveNotif((n) => { n.pauseUntil = n.pauseUntil ? null : inDays(7); }),
   snooze: (d) => saveNotif((n) => {
@@ -417,8 +500,10 @@ const ACTIONS = {
   install: async () => { await installPrompt.prompt(); installPrompt = null; render(); },
   reconfig: startConfig,
   cancel: () => { cfg = null; location.hash = ''; render(); },
-  swap: () => { cfg.stations.reverse(); render(); },
-  station: (d) => { cfg.stations[+d.i] = { uic: d.uic, name: d.name }; render(); },
+  swap: () => { (cfg ?? search).stations.reverse(); stationsChanged(); },
+  station: (d) => { (cfg ?? search).stations[+d.i] = { uic: d.uic, name: d.name }; stationsChanged(); },
+  'search-now': () => { search.at = null; render(); },
+  'search-later': () => { search.at ??= Date.now(); render(); document.querySelector('[type=time]').focus(); },
   'cfg-tab': (d) => { cfg.tab = d.id; render(); scrollToPick(); },
   fav: (d) => { cfg.trips.find((t) => t.id === cfg.tab).fav = +d.v; const top = document.querySelector('.scroll').scrollTop; render(); document.querySelector('.scroll').scrollTop = top; },
   mode: (d) => { cfg[d.leg].mode = d.v; render(); },
@@ -448,15 +533,20 @@ $until.addEventListener('change', () => {
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.act === 'search-time' && e.target.value) { search.at = nextAt(e.target.value, Date.now()); paintFound(); }
   if (e.target.dataset.act === 'pause-date' && e.target.value) saveNotif((n) => { n.pauseUntil = e.target.value; });
 });
+
+// Un appui sur une gare déjà remplie la sélectionne : on tape directement la nouvelle.
+document.addEventListener('focusin', (e) => { if (e.target.dataset.st) e.target.select(); });
 
 let searchTimer;
 document.addEventListener('input', (e) => {
   const i = e.target.dataset.st;
   if (i === undefined) return;
-  cfg.stations[i] = null;
-  document.getElementById('next').disabled = true;
+  (cfg ?? search).stations[i] = null;
+  if (cfg) document.getElementById('next').disabled = true;
+  else { search.board = search.error = null; paintFound(); }
   clearTimeout(searchTimer);
   searchTimer = setTimeout(async () => {
     const q = e.target.value.trim(), box = document.getElementById(`sugg${i}`);
@@ -467,8 +557,8 @@ document.addEventListener('input', (e) => {
   }, 200);
 });
 
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (!cfg) render(); });
-window.addEventListener('appinstalled', () => { installPrompt = null; if (!cfg) render(); });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; tick(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; tick(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
 
@@ -477,5 +567,5 @@ if ('serviceWorker' in navigator) {
 }
 if (location.hash === '#config') history.replaceState(null, '', '/');
 render();
-syncPush().catch(() => {}).then(() => { if (!cfg) render(); }); // l'abonnement a pu être renouvelé par le navigateur
+syncPush().catch(() => {}).then(tick); // l'abonnement a pu être renouvelé par le navigateur
 refresh();
