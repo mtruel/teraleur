@@ -67,7 +67,7 @@ const absent = (plan, planArr) => ({ num: '', mode: 'train', plan, planArr, dep:
 /** Heure où partir de chez soi pour un train. */
 export const leaveAt = (dep, trip) => dep - (trip.before.min + MARGIN) * MIN;
 
-/** Le train habituel ce jour-là, et ceux qui l'entourent. `list` n'est pas modifiée. `legs` : voir favChange. */
+/** Le train habituel ce jour-là, ceux qui l'entourent (`trains`) et tous ceux du jour (`all`). `list` n'est pas modifiée. `legs` : voir favChange. */
 export function favDay(trip, list, day, now, legs) {
   const target = epoch(day, trip.fav * 60);
   list = list.map((t) => ({ ...t, gone: !t.cancelled && t.dep <= now }));
@@ -84,8 +84,9 @@ export function favDay(trip, list, day, now, legs) {
     list.push(fav);
   }
   // Heures réelles : un train prévu bien plus tôt mais très en retard est encore là, et peut servir.
-  const trains = list.filter((t) => t.dep >= fav.plan + WINDOW[0] && t.plan <= fav.dep + WINDOW[1]).sort((a, b) => a.dep - b.dep);
-  return { day, fav, trains, state: stateOf(fav) };
+  const all = list.sort((a, b) => a.dep - b.dep);
+  const trains = all.filter((t) => t.dep >= fav.plan + WINDOW[0] && t.plan <= fav.dep + WINDOW[1]);
+  return { day, fav, trains, all, state: stateOf(fav) };
 }
 
 /** Meilleur choix : parmi les trains encore attrapables, celui qui arrive au plus près de l'heure habituelle. */
@@ -102,7 +103,7 @@ export function pickBest(trains, planArr, trip, now) {
 /** Vue complète d'un trajet pour un jour donné. */
 export function tripDay(trip, list, day, now, legs) {
   const v = favDay(trip, list, day, now, legs);
-  for (const t of v.trains) {
+  for (const t of v.all) {
     t.fav = t === v.fav;
     t.leave = leaveAt(t.dep, trip);
     t.door = t.arr + trip.after.min * MIN;
@@ -152,6 +153,7 @@ export function viewJson(v, now) {
     day: v.day, dayLabel: dayLabel(v.day, dayOf(now)), state: v.state, sort: fav.dep, gone: fav.gone,
     fav: trainJson(fav), best: best && trainJson(best),
     faster: !!best && best !== fav && (fav.cancelled || best.arr < fav.arr),
-    trains: v.trains.map((t) => ({ ...trainJson(t), best: t === best && t !== fav })),
+    // Toute la journée, mise en forme seulement quand on ouvre l'écran du trajet.
+    get trains() { return v.all.map((t) => ({ ...trainJson(t), best: t === best && t !== fav })); },
   };
 }

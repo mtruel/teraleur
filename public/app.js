@@ -8,6 +8,7 @@ const ICON = {
   gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'),
   bell: svg('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
   back: svg('<path d="M15 18l-6-6 6-6"/>'),
+  next: svg('<path d="M9 18l6-6-6-6"/>'),
   ok: svg('<path d="M20 6 9 17l-5-5"/>'),
   warn: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   bad: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
@@ -241,7 +242,7 @@ function bigCard(t, v) {
 
 function miniCard(t, v) {
   const f = v.fav;
-  return `<button class="mini ${f.gone ? '' : v.state}" data-go="trip/${t.id}"><span class="col"><span class="dir">${dirLabel(t, v)}</span><span class="tm">${f.delay ? `<span class="strike small">${f.plan}</span> ` : ''}${f.dep} → ${f.arr}${viaText(f)}</span></span>${f.gone ? '' : voie(f)}${pill(v)}</button>`;
+  return `<button class="mini ${f.gone ? '' : v.state}" data-go="trip/${t.id}"><span class="col"><span class="dir">${dirLabel(t, v)}</span><span class="tm">${f.delay ? `<span class="strike small">${f.plan}</span> ` : ''}${f.dep} → ${f.arr}${viaText(f)}</span></span>${f.gone ? '' : voie(f)}${pill(v)}${ICON.next}</button>`;
 }
 
 function viewHome() {
@@ -259,9 +260,10 @@ const backRow = (id) => `<div class="back-row"><button class="round" data-act="b
 
 function viewTrip(t) {
   const v = viewOf(t.id);
-  let h = `${backRow(t.id)}<div><h2 class="title2">${esc(t.from.name)} → ${esc(t.to.name)}</h2>${v?.dayLabel ? `<div class="dir" style="margin-top:4px">${esc(v.dayLabel)}</div>` : ''}</div>`;
-  if (!v) return h + '<p>Aucun horaire trouvé pour les prochains jours.</p>';
+  const head = `<div class="stick">${backRow(t.id)}<div><h2 class="title2">${esc(t.from.name)} → ${esc(t.to.name)}</h2>${v?.dayLabel ? `<div class="dir" style="margin-top:4px">${esc(v.dayLabel)}</div>` : ''}</div></div>`;
+  if (!v) return head + '<p>Aucun horaire trouvé pour les prochains jours.</p>';
   const f = v.fav, b = v.best;
+  let h = ''; // ce qu'il faut savoir sur ton train, juste au-dessus de lui dans la liste
   if (!f.gone && (v.state === 'warn' || v.state === 'bad')) {
     h += `<div class="banner ${v.state}">${ICON[v.state]}<div class="col"><b>${f.plan} ${f.absent ? 'ne circule pas' : v.state === 'bad' ? `: ${badText(f).toLowerCase()}` : `: ${lateText(f).toLowerCase()}`}</b>${f.cause ? `<span>${esc(f.cause)}</span>` : ''}</div></div>`;
   }
@@ -270,16 +272,16 @@ function viewTrip(t) {
   if (b && !(f.via && b.fav) && (v.faster || v.state === 'warn') && (f.gone || v.state !== 'ok')) {
     h += `<div class="best"><span class="eyebrow">${f.gone ? 'Prochain possible' : 'Meilleur choix'}</span><div class="row"><span>${b.delay ? `<span class="strike">${b.plan}</span> ` : ''}<b>${b.dep} → ${b.arr}</b></span>${status(b)}</div>${b.via ? legs(t, b) : ''}<div class="row"><span>Pars <strong>${b.leave}</strong></span>${b.via ? '' : voie(b)}<span>Arrivée <strong>${b.door}</strong></span></div></div>`;
   }
-  h += '<div class="list" role="list">' + v.trains.map((t) => {
+  return head + '<div class="list" role="list">' + v.trains.map((t) => {
     const cls = t.cancelled ? 'cancel' : t.gone || t.late ? 'past' : t.fav ? 'fav' : t.best && v.state !== 'ok' && v.state !== 'plan' ? 'isbest' : '';
     const mid = t.cancelled || t.gone ? '' : t.aboard ? 'En route' : t.late ? 'Trop tard' : `Pars ${t.leave}`;
-    return `<div class="tr ${t.via ? 'wrap' : ''} ${cls}" role="listitem"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.plan}</span>` : ''}<b>${t.fav ? '<span aria-label="Ton train">★</span> ' : ''}${t.dep}</b></div><span class="muted small">→ ${t.arr}${t.mode === 'car' || t.via?.mode === 'car' ? ' · car' : ''}</span></div><span class="c2">${mid}${t.gone ? '' : voie(t)}</span>${status(t)}${t.via && t.broken !== 'first' ? `<span class="more small">${changeLine(t)}</span>` : ''}</div>`;
+    const row = `<div class="tr ${t.via ? 'wrap' : ''} ${cls}"><div class="c1"><div class="d">${t.delay ? `<span class="strike small">${t.plan}</span>` : ''}<b>${t.fav ? '<span aria-label="Ton train">★</span> ' : ''}${t.dep}</b></div><span class="muted small">→ ${t.arr}${t.mode === 'car' || t.via?.mode === 'car' ? ' · car' : ''}</span></div><span class="c2">${mid}${t.gone ? '' : voie(t)}</span>${status(t)}${t.via && !t.fav ? `<span class="more small">${changeLine(t)}</span>` : ''}</div>`;
+    return t.fav ? `<div class="list" id="mine" role="listitem">${h}${row}</div>` : `<div role="listitem">${row}</div>`;
   }).join('') + '</div>';
-  return h;
 }
 
 function status(t) {
-  const [c, text] = t.cancelled ? ['bad', t.absent ? 'Pas de train' : badText(t)] : t.gone ? ['gone', 'Parti'] : t.delay || t.via?.delay ? [t.late ? 'gone' : 'warn', lateText(t)] : t.live ? [t.late ? 'gone' : 'ok', 'À l’heure'] : ['plan', 'Prévu'];
+  const [c, text] = t.cancelled ? ['bad', t.absent ? 'Pas de train' : badText(t)] : t.gone ? ['gone', t.delay || t.via?.delay ? `Parti · ${lateText(t)}` : 'Parti'] : t.delay || t.via?.delay ? [t.late ? 'gone' : 'warn', lateText(t)] : t.live ? [t.late ? 'gone' : 'ok', 'À l’heure'] : ['plan', 'Prévu'];
   return `<span class="pill ${c}">${text}</span>`;
 }
 
@@ -476,6 +478,14 @@ function render() {
   if (!config) return startConfig();
   if (view !== 'search') search = null;
   $app.innerHTML = view === 'search' ? viewSearch() : view === 'trip' ? viewTrip(tripOf(id)) : view === 'settings' ? viewSettings(tripOf(id)) : viewHome();
+  center(view === 'trip' && `${id} ${viewOf(tripOf(id).id)?.day}`);
+}
+
+/** À l'ouverture d'un trajet, amène ton train au milieu de l'écran. Ensuite, on ne touche plus au défilement. */
+let centered = false;
+function center(key) {
+  if (key && key !== centered) document.getElementById('mine')?.scrollIntoView({ block: 'center' });
+  centered = key;
 }
 
 /** Nouvelles données : on met l'écran à jour sans interrompre une saisie. */
@@ -487,7 +497,7 @@ function tick() {
 window.addEventListener('hashchange', () => {
   picking = null;
   if (cfg && location.hash !== '#config') cfg = null; // retour Android : on quitte la configuration
-  render(); window.scrollTo(0, 0);
+  window.scrollTo(0, 0); render();
 });
 
 function saveNotif(change) {

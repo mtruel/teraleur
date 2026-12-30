@@ -84,6 +84,7 @@ async function checkAlerts(now = Date.now()) {
 
 async function alertLoop() {
   for (;;) {
+    await realtime.follow();
     if (ready) await checkAlerts().catch((e) => console.error('Vérification des alertes :', e));
     await sleep(MIN);
   }

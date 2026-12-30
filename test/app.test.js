@@ -10,7 +10,7 @@ import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
 import { platformKey, readPlatforms } from '../server/platforms.js';
 import { decide, payload, watch } from '../server/notify.js';
-import { readAlerts } from '../server/realtime.js';
+import { readAlerts, remember } from '../server/realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
 
 const A = '87000001', B = '87000002', DAY = '20270105'; // un mardi
@@ -55,6 +55,24 @@ test('supprimé : le train précédent en retard devient le meilleur choix', () 
   assert.equal(v.state, 'bad');
   assert.equal(v.best.dep, '08:07');
   assert.deepEqual(v.trains.map((t) => t.dep), ['07:17', '07:32', '08:02', '08:07', '08:17', '08:32']);
+});
+
+test('écran du trajet : toute la journée, mais un meilleur choix proche du train habituel', () => {
+  const d = [T(5, 30), ...direct, T(21, 0)], r = Object.fromEntries(direct.map((t) => [t.id, 'x'])), now = at(5, 0);
+  const v = viewJson(tripDay(trip(), trains(rt(r), now, DAY, d), DAY, now), now);
+  assert.deepEqual([v.trains.length, v.trains[0].dep, v.trains.at(-1).dep, v.best], [8, '05:30', '21:00', null]);
+});
+
+test('trains passés : retard et suppression restent connus une fois sortis du flux', () => {
+  const now = at(8, 30), past = new Map(), before = rt({ T717: 'x', T732: 12, T832: 'x' }).updates;
+  for (const id of ['T717', 'T732', 'T832']) before.get(`${id}|${DAY}`).upset = true;
+  remember(past, before, new Map(), now);
+  const list = trains({ ...none, past }, at(8, 31));
+  assert.deepEqual(list.map((t) => [hhmm(t.plan), t.cancelled, t.delay]).slice(0, 3), [['07:17', true, 0], ['07:32', false, 12], ['07:47', false, 0]]);
+  assert.equal(list.at(-1).cancelled, false); // pas encore parti : seul le flux compte
+  assert.equal(past.size, 3); // les trains à l'heure ne sont pas gardés
+  remember(past, new Map(), new Map(), at(8, 0, addDays(DAY, 2)));
+  assert.equal(past.size, 0);
 });
 
 test('un train qu’on n’a plus le temps d’attraper n’est jamais proposé', () => {

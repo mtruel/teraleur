@@ -24,7 +24,8 @@ export function dayTrains(direct, rt, from, to, day, now) {
       };
       tr.dep = tr.plan; tr.arr = tr.planArr;
       const info = readAlerts(rt.alerts.get(t.num), day, day === today);
-      const u = rt.fresh ? rt.updates.get(`${t.id}|${service}`) : null;
+      const key = `${t.id}|${service}`;
+      const u = (rt.fresh && rt.updates.get(key)) || (tr.plan <= now && rt.past?.get(key)); // passé : dernier état connu
       if (u) {
         const a = u.stops.find((s) => s.uic === from), b = u.stops.findLast((s) => s.uic === to);
         tr.live = true;
