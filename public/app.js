@@ -23,7 +23,7 @@ const MODES = [['pied', 'À pied'], ['velo', 'Vélo'], ['trott', 'Trottinette']]
 const LEADS = [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']];
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
-const $app = document.getElementById('app'), $flash = document.getElementById('flash');
+const $app = document.getElementById('app'), $flash = document.getElementById('flash'), $until = document.getElementById('until');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const hm = (m) => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
@@ -196,14 +196,22 @@ function snoozeDays(t, v) {
 }
 const snoozeAttrs = (t, d) => `data-act="snooze" data-id="${t.id}" data-v="${d.day}"`;
 
+/** Pause longue en cours pour ce train : sa date de fin, sinon null. */
+const longPause = (n) => (isPaused({ pauseUntil: n.pauseUntil }, dayOf(Date.now())) ? n.pauseUntil : null);
+const resumeButton = (until, text) => `<button class="btn bare" data-act="resume" data-v="${until}">${ICON.pause}${text} ${dateText(until)} · Reprendre</button>`;
+// Plus rare que « Pas demain » : n'apparaît qu'une fois un jour mis en pause.
+const UNTIL = '<button class="btn bare" data-act="until">Plutôt jusqu’au…</button>';
+
 function snoozeButton(t, v) {
-  const [d] = snoozeDays(t, v);
-  return d ? `<button class="btn bare" ${snoozeAttrs(t, d)}>${ICON.pause}${d.off ? `En pause ${d.name} · Reprendre` : `Pas ${d.name}`}</button>` : '';
+  const [d] = snoozeDays(t, v), until = longPause(t.notif);
+  if (until) return resumeButton(until, 'Jusqu’au');
+  return d ? `<div><button class="btn bare" ${snoozeAttrs(t, d)}>${ICON.pause}${d.off ? `En pause ${d.name} · Reprendre` : `Pas ${d.name}`}</button>${d.off ? UNTIL : ''}</div>` : '';
 }
 
 function snoozeBox(t, v) {
-  const days = snoozeDays(t, v);
-  return days.length ? `<div class="box"><span class="semi">Pas d’alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div></div>` : '';
+  const days = snoozeDays(t, v), until = longPause(t.notif);
+  if (until) return resumeButton(until, 'En pause jusqu’au');
+  return days.length ? `<div class="box"><span class="semi">Pas d’alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div>${days.some((d) => d.off) ? UNTIL : ''}</div>` : '';
 }
 
 function bigCard(t, v) {
@@ -377,14 +385,18 @@ window.addEventListener('hashchange', () => {
   render(); window.scrollTo(0, 0);
 });
 
-async function saveNotif(change, id = location.hash.slice(1).split('/')[1]) {
+function saveNotif(change, id = location.hash.slice(1).split('/')[1]) {
+  return saveTrips((trips) => change((trips.find((t) => t.id === id) ?? trips[0]).notif));
+}
+async function saveTrips(change) {
   const next = structuredClone(config);
-  change((next.trips.find((t) => t.id === id) ?? next.trips[0]).notif);
+  change(next.trips);
   config = next; save('config', config); render();
   try { await syncPush(); }
   catch (e) { flash(!(e instanceof TypeError) ? e.message : 'Enregistré sur le téléphone. Les notifications suivront au retour du réseau.'); }
   render();
 }
+const dateText = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 
 const ACTIONS = {
@@ -398,6 +410,8 @@ const ACTIONS = {
     const skip = (n.skip ?? []).filter((x) => x >= dayOf(Date.now())); // les jours passés ne servent plus
     n.skip = skip.includes(d.v) ? skip.filter((x) => x !== d.v) : [...skip, d.v];
   }, d.id),
+  until: () => { $until.value = ''; $until.min = inDays(0); $until.showPicker(); },
+  resume: (d) => saveTrips((trips) => trips.forEach(({ notif: n }) => { if (n.pauseUntil === d.v) n.pauseUntil = null; })),
   push: async () => { await enablePush(); render(); flash('Notifications activées'); },
   test: async () => { await call('POST', 'watch/test'); },
   install: async () => { await installPrompt.prompt(); installPrompt = null; render(); },
@@ -425,6 +439,12 @@ document.addEventListener('click', async (e) => {
   if (!b || b.tagName === 'INPUT') return;
   if (b.dataset.go) { location.hash = b.dataset.go; return; }
   try { await ACTIONS[b.dataset.act](b.dataset); } catch (err) { flash(err.message || 'Le serveur ne répond pas'); }
+});
+
+// Une pause longue (congés) vaut pour tous les trajets, et remplace les jours sautés un par un.
+$until.addEventListener('change', () => {
+  const day = $until.value;
+  if (day >= inDays(0)) saveTrips((trips) => trips.forEach(({ notif: n }) => { n.pauseUntil = day; n.skip = (n.skip ?? []).filter((d) => d > day.replaceAll('-', '')); }));
 });
 
 document.addEventListener('change', (e) => {

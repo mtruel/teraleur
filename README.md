@@ -6,7 +6,7 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
 - **Trajet** : tous les trains autour de l'horaire habituel, et le meilleur choix si ça coince
   (le train encore attrapable qui arrive au plus près de l'heure habituelle).
-- **Pause** : « Pas demain » coupe les alertes d'un train pour un seul jour ; elles reprennent seules ensuite.
+- **Pause** : « Pas demain » coupe les alertes d'un train pour un seul jour ; elles reprennent seules ensuite. Un second bouton, « Plutôt jusqu'au… », coupe celles de tous les trajets jusqu'à une date incluse.
 - **Notifications** : une par événement. À l'heure, retard, suppression, retour à la normale, et la veille à partir de 18 h si le train de demain est supprimé.
 
 ## Lancer
