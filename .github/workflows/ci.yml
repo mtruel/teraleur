@@ -40,7 +40,7 @@ jobs:
       - run: docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" .
       - name: L'image démarre et charge les horaires
         run: |
-          docker run -d --name app -e ACCESS_CODE=ci "$IMAGE"
+          docker run -d --name app "$IMAGE"
           for i in $(seq 60); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' app)" = healthy ] && exit 0
             sleep 2

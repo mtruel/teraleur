@@ -15,17 +15,30 @@ npm ci && npm start          # http://127.0.0.1:8080
 npm test
 ```
 
-Au premier démarrage, le serveur télécharge les horaires SNCF (5 Mo) et affiche un **code d'accès** dans ses journaux ; l'appli le demande une fois par appareil. Avec Docker : `docker compose up -d --build`, puis `docker logs terraleur`.
+Au premier démarrage, le serveur télécharge les horaires SNCF (5 Mo). Avec Docker : `docker compose up -d --build`.
 
-Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTPS**, derrière un reverse proxy qui transmet `X-Forwarded-Proto`. Le serveur doit pouvoir joindre `eu.ftp.opendatasoft.com`, `proxy.transport.data.gouv.fr` et le service push du navigateur (`fcm.googleapis.com` pour Chrome).
+Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTPS**, derrière un reverse proxy. Le serveur doit pouvoir joindre `eu.ftp.opendatasoft.com`, `proxy.transport.data.gouv.fr` et le service push du navigateur (`fcm.googleapis.com` pour Chrome).
 
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `PORT`, `HOST` | `8080`, `127.0.0.1` | Adresse d'écoute |
-| `DATA_DIR` | `./data` | `state.json` : clés, configuration, abonnements. À sauvegarder, à garder privé |
+| `DATA_DIR` | `./data` | `state.json` : clés d'envoi, abonnements et trains à surveiller. À sauvegarder, à garder privé |
 | `CACHE_DIR` | `DATA_DIR` | Export des horaires, retéléchargeable |
-| `ACCESS_CODE` | généré | Remplace le code d'accès. `off` le supprime : seulement si l'appli n'est joignable que par un réseau privé (LAN, VPN) |
 | `VAPID_SUBJECT` | adresse du dépôt | Contact transmis au service push |
+
+## Vie privée
+
+Pas de compte ni de code. Les trajets, le temps jusqu'à la gare et les réglages sont sur le téléphone, qui calcule lui-même l'heure où partir et le meilleur choix. Effacer les données du site, ou changer de téléphone, oblige à refaire la configuration.
+
+Une appli web fermée ne peut pas vérifier les trains de façon fiable, donc si les notifications sont activées le serveur garde, par téléphone :
+
+- l'adresse d'envoi donnée par le navigateur ;
+- pour chaque trajet : les deux gares, l'heure du train, et quand prévenir (types d'alerte, délai, jours, pause) ;
+- ce qui a déjà été signalé, pour ne pas le répéter.
+
+Chaque téléphone se fait reconnaître par un secret aléatoire dont le serveur ne garde que l'empreinte (SHA-256). L'entrée est supprimée quand toutes les alertes sont coupées, quand l'abonnement expire, ou après 90 jours sans ouverture de l'appli ni notification. Le contenu des notifications est chiffré de bout en bout entre le serveur et le téléphone (Web Push).
+
+L'accès n'est pas limité : sur Internet, prévoir une limite de débit dans le reverse proxy.
 
 `GET /healthz` répond 200 une fois les horaires chargés.
 

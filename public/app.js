@@ -1,3 +1,5 @@
+import { MARGIN, currentView, viewJson } from './trips.js';
+
 const svg = (d, extra = '') => `<svg class="i" viewBox="0 0 24 24" ${extra || 'aria-hidden="true"'}>${d}</svg>`;
 const label = (t) => `role="img" aria-label="${t}"`;
 const ICON = {
@@ -19,37 +21,81 @@ const ICON = {
 const MODES = [['pied', 'À pied'], ['velo', 'Vélo'], ['trott', 'Trottinette']];
 const LEADS = [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']];
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-const MARGIN = 4; // même marge de quai que le serveur
 
 const $app = document.getElementById('app'), $flash = document.getElementById('flash');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const hm = (m) => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
-let S = null;          // dernière réponse de /api/state
-let offline = false, login = false, waiting = null;
+// Tout ce qui te concerne reste ici, dans localStorage : trajets, temps de trajet, réglages.
+const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+let config = load('config');        // {trips: [...]}, seul exemplaire
+let boards = load('boards') ?? {};  // derniers trains reçus, par trajet « gare-gare »
+let S = null;                       // ce qu'on affiche, calculé à partir des deux
+let vapid = null;                   // clé publique du serveur pour les notifications
+let offline = false, waiting = null;
 let cfg = null;        // configuration en cours de saisie
 let installPrompt = null, pushOn = false;
-try { S = JSON.parse(localStorage.getItem('state')); } catch { /* rien en mémoire */ }
+
+if (!config && load('state')?.config) { config = load('state').config; save('config', config); } // réglages faits avec la v0
+localStorage.removeItem('state');
+let secret = localStorage.getItem('secret'); // seul lien entre ce téléphone et son abonnement sur le serveur
+if (!secret) {
+  secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
+  localStorage.setItem('secret', secret);
+}
 
 // --- Serveur -------------------------------------------------------------------------------------
 
 async function call(method, path, body) {
-  const res = await fetch('/api/' + path, { method, body: body && JSON.stringify(body), headers: body && { 'Content-Type': 'application/json' } });
+  const headers = { ...(body && { 'Content-Type': 'application/json' }), ...(path.startsWith('watch') && { Authorization: `Bearer ${secret}` }) };
+  const res = await fetch('/api/' + path, { method, body: body && JSON.stringify(body), headers });
   const data = await res.json().catch(() => ({ error: `Erreur ${res.status}` }));
   if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
   return data;
 }
 
-function setState(data) {
-  S = data; offline = false; login = false; waiting = null;
-  localStorage.setItem('state', JSON.stringify(data));
+const boardKey = (t) => `${t.from.uic}-${t.to.uic}`;
+
+/** Demande tous les trains entre les gares : cette requête ne dit ni lequel est le tien, ni d'où tu pars. */
+async function fetchBoards(trips) {
+  const keys = [...new Set(trips.map(boardKey))];
+  return Object.fromEntries(await Promise.all(keys.map(async (k) => {
+    const [from, to] = k.split('-');
+    return [k, await call('GET', `board?from=${from}&to=${to}`)];
+  })));
+}
+
+function setBoards(data) {
+  boards = data; offline = false; waiting = null;
+  try { save('boards', data); } catch { /* plus de place : pas de copie hors ligne */ }
+}
+
+function compute(now = Date.now()) {
+  const got = config.trips.map((t) => boards[boardKey(t)]).filter(Boolean);
+  if (!got.length) return null;
+  const trips = config.trips.map((t) => {
+    const b = boards[boardKey(t)];
+    return { id: t.id, view: b ? viewJson(currentView(t, b, now), now) : null };
+  });
+  // Le prochain trajet d'abord ; un trajet dont le train est parti passe après.
+  trips.sort((a, b) => (a.view?.gone ?? true) - (b.view?.gone ?? true) || (a.view?.sort ?? 0) - (b.view?.sort ?? 0));
+  return { trips, updatedAt: got[0].updatedAt, fresh: got.every((b) => b.fresh) };
 }
 
 async function refresh() {
-  try { setState(await call('GET', 'state')); }
-  catch (e) {
-    if (e.status === 401) login = true;
-    else if (e.status === 503) { waiting = e.message; setTimeout(refresh, 3000); }
+  const asked = config;
+  try {
+    if (!asked) { vapid = (await call('GET', 'key')).vapid; offline = false; waiting = null; }
+    else {
+      const data = await fetchBoards(asked.trips);
+      if (config !== asked) return; // changée entre-temps
+      setBoards(data);
+      if (load('synced') !== watched()) syncPush().catch(() => {}); // réglage fait hors ligne
+    }
+  } catch (e) {
+    if (e.status === 503) { waiting = e.message; setTimeout(refresh, 3000); }
     else offline = true;
   }
   if (!cfg) render(); // ne pas interrompre une saisie
@@ -62,28 +108,65 @@ function flash(text) { $flash.textContent = text; clearTimeout(flashTimer); flas
 
 const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-async function enablePush() {
+const swReady = 'serviceWorker' in navigator ? navigator.serviceWorker.register('/sw.js', { type: 'module' }).then(async (reg) => {
+  // Attend que la nouvelle version soit active : c'est elle qui sait lire les messages du serveur.
+  const next = reg.installing ?? reg.waiting;
+  if (next) await new Promise((done) => {
+    const check = () => ['activated', 'redundant'].includes(next.state) && done();
+    next.addEventListener('statechange', check); check();
+  });
+  return navigator.serviceWorker.ready;
+}) : null;
+swReady?.catch((e) => console.warn(e));
+
+async function askPush() {
   if (!canPush()) throw new Error(window.isSecureContext ? 'Ce navigateur ne gère pas les notifications' : 'Il faut une adresse en https pour les notifications');
   if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications refusées : à autoriser dans les réglages d’Android');
-  const reg = await navigator.serviceWorker.ready;
-  const key = Uint8Array.from(atob(S.vapid.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+}
+
+async function subscribe() {
+  const reg = await swReady;
+  vapid ??= (await call('GET', 'key')).vapid;
+  const key = Uint8Array.from(atob(vapid.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   let sub = await reg.pushManager.getSubscription();
   const old = sub?.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
   if (sub && String(old) !== String(key)) { await sub.unsubscribe(); sub = null; } // serveur réinstallé
-  try { sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+  try { return sub ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
   catch (e) { console.warn(e); throw new Error('Le navigateur n’a pas pu activer les notifications'); }
-  await call('POST', 'push', sub.toJSON());
-  pushOn = true;
 }
 
-/** À chaque ouverture : réenregistre l'abonnement, que le navigateur peut avoir renouvelé. */
-async function syncPush() {
-  if (canPush() && S?.vapid && Notification.permission === 'granted') await enablePush().catch(() => { pushOn = false; });
+/** Tout ce que le serveur garde sur nous, en plus de l'abonnement. Ni noms, ni temps de trajet. */
+const watchList = () => (config?.trips ?? []).filter(({ notif: n }) => n.before || n.ontime || n.veille)
+  .map((t) => ({ id: t.id, from: t.from.uic, to: t.to.uic, fav: t.fav, notif: t.notif }));
+const allowed = () => canPush() && Notification.permission === 'granted';
+/** Ce que le serveur devrait savoir, ou null s'il ne doit plus rien avoir. */
+const watched = () => { const list = watchList(); return allowed() && list.length ? JSON.stringify(list) : null; };
+
+async function doSync() {
+  // Le service worker écrit le texte des notifications : il lui faut le temps de trajet.
+  if ('caches' in window && config) {
+    const mine = { secret, trips: config.trips.map(({ id, before }) => ({ id, before })) };
+    await (await caches.open('telephone')).put('/phone', new Response(JSON.stringify(mine)));
+  }
+  const want = watched();
+  if (want) await call('PUT', 'watch', { sub: (await subscribe()).toJSON(), trains: JSON.parse(want) });
+  else if (load('synced')) await call('DELETE', 'watch');
+  save('synced', want);
 }
+
+let syncing = Promise.resolve();
+/** Met le serveur à jour. L'un après l'autre : le dernier réglage gagne. */
+function syncPush() {
+  const run = syncing.then(doSync).finally(() => { pushOn = allowed() && (!watchList().length || !!load('synced')); });
+  syncing = run.catch(() => {});
+  return run;
+}
+
+async function enablePush() { await askPush(); await syncPush(); }
 
 // --- Écrans --------------------------------------------------------------------------------------
 
-const tripOf = (id) => S.config.trips.find((t) => t.id === id) ?? S.config.trips[0];
+const tripOf = (id) => config.trips.find((t) => t.id === id) ?? config.trips[0];
 const viewOf = (id) => S.trips.find((t) => t.id === id)?.view;
 
 function age() {
@@ -162,7 +245,7 @@ function status(t) {
 }
 
 const chips = (list, on, attrs) => `<div class="chips">${list.map(([k, text]) => `<button class="chip" aria-pressed="${on === k}" ${attrs} data-v="${k}">${text}</button>`).join('')}</div>`;
-const tabs = (cur, act) => `<div class="tabs" role="tablist">${(cfg ?? S.config).trips.map((t) => `<button role="tab" aria-selected="${t.id === cur}" data-act="${act}" data-id="${t.id}">${esc(t.label)}</button>`).join('')}</div>`;
+const tabs = (cur, act) => `<div class="tabs" role="tablist">${(cfg ?? config).trips.map((t) => `<button role="tab" aria-selected="${t.id === cur}" data-act="${act}" data-id="${t.id}">${esc(t.label)}</button>`).join('')}</div>`;
 
 function viewSettings(t) {
   const n = t.notif;
@@ -184,7 +267,7 @@ function viewSettings(t) {
 const defaultNotif = () => ({ before: true, lead: 60, ontime: true, veille: true, days: [true, true, true, true, true, false, false], pauseUntil: null });
 
 function startConfig() {
-  const old = S?.config && structuredClone(S.config.trips);
+  const old = config && structuredClone(config.trips);
   const trips = old ?? [{ id: 'aller', label: 'Aller', fav: null, notif: defaultNotif() }, { id: 'retour', label: 'Retour', fav: null, notif: defaultNotif() }];
   cfg = {
     step: 1, tab: trips[0].id, trips, first: !old, trains: {}, ontime: trips[0].notif.ontime,
@@ -244,26 +327,27 @@ async function finishConfig() {
   c.trips.forEach((t, i) => Object.assign(t, i ? { from: b, to: a, before: c.work, after: c.home } : { from: a, to: b, before: c.home, after: c.work }));
   c.trips.forEach((t) => { t.notif.ontime = c.ontime; });
   // La permission doit être demandée dans la foulée de l'appui sur le bouton.
-  const push = enablePush().catch((e) => e);
-  setState(await call('PUT', 'config', { trips: c.trips }));
+  const asked = askPush().catch((e) => e);
+  setBoards(await fetchBoards(c.trips));
+  config = { trips: c.trips };
+  save('config', config);
+  navigator.storage?.persist?.(); // seul exemplaire : demander au navigateur de ne pas l'effacer
   cfg = null;
   history.replaceState(null, '', '/');
   render();
-  const err = await push;
+  const err = await asked ?? await syncPush().catch((e) => e);
   if (err) flash(err.message);
   render();
 }
-
-const viewLogin = () => `<form class="cfg" id="login"><h2>Code d’accès</h2><label class="field">Affiché au démarrage du serveur<input name="code" type="password" autocomplete="current-password" required></label><div class="bottom"><button class="btn primary tall">Entrer</button></div></form>`;
 
 // --- Navigation et actions -----------------------------------------------------------------------
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
-  if (login) { if (!document.getElementById('login')) $app.innerHTML = viewLogin(); return; }
-  if (!S || (waiting && !S.config)) { $app.innerHTML = `<p class="muted">${esc(waiting) || (offline ? 'Le serveur ne répond pas. Nouvel essai dans une minute.' : 'Chargement…')}</p>`; return; }
+  S = config && compute();
+  if (config ? !S : !vapid) { $app.innerHTML = `<p class="muted">${esc(waiting) || (offline ? 'Le serveur ne répond pas. Nouvel essai dans une minute.' : 'Chargement…')}</p>`; return; }
   if (cfg) { $app.innerHTML = viewConfig(); return; }
-  if (!S.config) return startConfig();
+  if (!config) return startConfig();
   $app.innerHTML = view === 'trip' ? viewTrip(tripOf(id)) : view === 'settings' ? viewSettings(tripOf(id)) : viewHome();
 }
 
@@ -273,11 +357,11 @@ window.addEventListener('hashchange', () => {
 });
 
 async function saveNotif(change) {
-  const [, id] = location.hash.slice(1).split('/'), config = structuredClone(S.config);
-  change((config.trips.find((t) => t.id === id) ?? config.trips[0]).notif);
-  const before = S.config;
-  S.config = config; render();
-  try { setState(await call('PUT', 'config', config)); } catch (e) { S.config = before; flash(e.status ? e.message : 'Hors ligne : réglage non enregistré'); }
+  const [, id] = location.hash.slice(1).split('/'), next = structuredClone(config);
+  change((next.trips.find((t) => t.id === id) ?? next.trips[0]).notif);
+  config = next; save('config', config); render();
+  try { await syncPush(); }
+  catch (e) { flash(!(e instanceof TypeError) ? e.message : 'Enregistré sur le téléphone. Les notifications suivront au retour du réseau.'); }
   render();
 }
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
@@ -290,7 +374,7 @@ const ACTIONS = {
   day: (d) => saveNotif((n) => { n.days[+d.v] = !n.days[+d.v]; }),
   pause: () => saveNotif((n) => { n.pauseUntil = n.pauseUntil ? null : inDays(7); }),
   push: async () => { await enablePush(); render(); flash('Notifications activées'); },
-  test: async () => { await call('POST', 'push/test', {}); },
+  test: async () => { await call('POST', 'watch/test'); },
   install: async () => { await installPrompt.prompt(); installPrompt = null; render(); },
   reconfig: startConfig,
   cancel: () => { cfg = null; location.hash = ''; render(); },
@@ -338,21 +422,15 @@ document.addEventListener('input', (e) => {
   }, 200);
 });
 
-document.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try { await call('POST', 'login', { code: new FormData(e.target).get('code') }); login = false; $app.innerHTML = ''; await refresh(); syncPush(); }
-  catch (err) { flash(err.message); }
-});
-
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (!cfg) render(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; if (!cfg) render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js');
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.open !== undefined) { cfg = null; location.hash = e.data.open; refresh(); } });
 }
 if (location.hash === '#config') history.replaceState(null, '', '/');
 render();
-refresh().then(syncPush).then(() => { if (!cfg) render(); });
+syncPush().catch(() => {}).then(() => { if (!cfg) render(); }); // l'abonnement a pu être renouvelé par le navigateur
+refresh();
