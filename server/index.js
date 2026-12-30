@@ -245,7 +245,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`Terraleur écoute sur http://${HOST}:${PORT}`));
+server.listen(PORT, HOST, () => console.log(`TERaleur écoute sur http://${HOST}:${PORT}`));
 // Les écritures sont synchrones : on peut s'arrêter tout de suite.
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));
 timetableLoop();

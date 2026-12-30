@@ -246,7 +246,7 @@ function miniCard(t, v) {
 }
 
 function viewHome() {
-  let h = `<header class="top"><div class="t"><h1>Trajets</h1>${age(S)}</div><button class="round" data-go="settings/${S.trips[0].id}" aria-label="Réglages">${ICON.gear}</button></header>`;
+  let h = `<header class="top"><div class="t"><h1>TERaleur</h1>${age(S)}</div><button class="round" data-go="settings/${S.trips[0].id}" aria-label="Réglages">${ICON.gear}</button></header>`;
   S.trips.forEach(({ id, view }, i) => {
     const t = tripOf(id);
     h += !view ? `<section class="card"><span class="dir">${esc(t.label)}</span>Aucun horaire trouvé pour les prochains jours.</section>` : i === 0 ? bigCard(t, view) : miniCard(t, view);
