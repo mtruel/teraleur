@@ -12,6 +12,7 @@ import { CHANGE, favDay } from '../public/trips.js';
 import { board, dayList } from './board.js';
 import { Timetable } from './gtfs.js';
 import { decide, payload, watch } from './notify.js';
+import { Platforms } from './platforms.js';
 import { Realtime } from './realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from './store.js';
 
@@ -24,6 +25,7 @@ const PUBLIC = path.resolve(import.meta.dirname, '../public');
 const store = new Store(DATA);
 const timetable = new Timetable(CACHE);
 const realtime = new Realtime();
+const platforms = new Platforms();
 let ready = false;
 
 // --- Notifications -------------------------------------------------------------------------------
@@ -137,7 +139,8 @@ function limitNew(req) {
 async function getBoard(from, to, change) {
   if (![from, to].every((s) => /^\d{8}$/.test(s)) || from === to) throw new HttpError(400, 'Gares invalides');
   if (!/^\d{1,2}$/.test(change)) throw new HttpError(400, 'Temps de correspondance invalide');
-  return board(timetable.routes(from, to), await realtime.get(), from, to, Date.now(), +change);
+  const [rt, voies] = await Promise.all([realtime.get(), platforms.get()]);
+  return board(timetable.routes(from, to), { ...rt, platforms: voies }, from, to, Date.now(), +change);
 }
 
 /** Trains d'un jour de semaine ordinaire, pour choisir son favori. */

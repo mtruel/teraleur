@@ -70,6 +70,9 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .tr { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
 .tr .c1 { display: flex; flex-direction: column; gap: 2px; min-width: 112px; } .tr .d { display: flex; align-items: baseline; gap: 6px; } .tr b { font-size: 19px; letter-spacing: -.3px; }
 .tr .c2 { flex: 1; font-size: 14px; color: var(--muted); }
+.voie { display: inline-block; padding: 1px 7px; border: 1px solid currentColor; border-radius: 7px; font-size: 13px; font-weight: 500; white-space: nowrap; } .voie b, .tr .voie b, .best .row .voie b { font: inherit; font-weight: 700; letter-spacing: 0; color: inherit; }
+.hero-time + .row .voie { font-size: 17px; padding: 3px 10px; border-radius: 9px; margin-left: auto; }
+.tr .c2 { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; } .tr .c2 .voie { color: var(--fg); }
 .tr.past { background: var(--soft); } .tr.past b { color: var(--muted); }
 .tr.fav { border: 2px solid var(--fg); } .tr.isbest { border: 2px solid var(--ok); } .tr.cancel { border: 2px solid var(--bad-line); } .tr.cancel b { text-decoration: line-through; color: var(--bad); }
 

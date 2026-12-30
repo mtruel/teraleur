@@ -63,6 +63,7 @@ Le serveur relève ces images et relance les conteneurs avec Docker Compose. La 
 ## Données
 
 Horaires (GTFS) et temps réel (GTFS-RT) de la SNCF, via [transport.data.gouv.fr](https://transport.data.gouv.fr/datasets/horaires-sncf), licence ODbL. Aucune clé n'est nécessaire.
-Ces données ne donnent pas la voie. Tant qu'un train n'est pas dans le temps réel, l'appli affiche « Prévu » et non « À l'heure ».
+La voie vient du flux SIRI Lite du même jeu de données, seulement pendant que l'appli est ouverte. La SNCF la publie peu avant le départ, et pas pour tous les trains : l'appli n'affiche rien tant qu'elle n'est pas annoncée, ni quand l'information a plus de 10 min.
+Tant qu'un train n'est pas dans le temps réel, l'appli affiche « Prévu » et non « À l'heure ».
 
 Police : [Inter](https://rsms.me/inter/), licence OFL (`public/inter-LICENSE.txt`).

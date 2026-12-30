@@ -59,10 +59,10 @@ export function tripDay(trip, list, day, now) {
   return { ...v, best: pickBest(v.trains, v.fav.planArr, trip, now) };
 }
 
-/** Une copie trop vieille garde retards et suppressions connus, mais plus les « à l'heure ». */
+/** Une copie trop vieille garde retards et suppressions connus, mais plus les « à l'heure » ni les voies. */
 export function trust(list, board, now) {
   if (board.fresh && now - board.updatedAt < STALE) return list;
-  return list.map((t) => (t.live && !t.delay && !t.cancelled ? { ...t, live: false } : t));
+  return list.map((t) => ({ ...t, live: t.live && (!!t.delay || t.cancelled), track: undefined, arrTrack: undefined, via: t.via && { ...t.via, track: undefined, arrTrack: undefined } }));
 }
 
 /** Prochaine occurrence d'un trajet : aujourd'hui tant que ça sert, sinon le prochain jour coché. */
@@ -80,10 +80,10 @@ export function currentView(trip, board, now) {
 }
 
 const trainJson = (t) => ({
-  num: t.num, mode: t.mode, plan: hhmm(t.plan), planArr: hhmm(t.planArr), dep: hhmm(t.dep), arr: hhmm(t.arr),
+  num: t.num, mode: t.mode, track: t.track, arrTrack: t.arrTrack, plan: hhmm(t.plan), planArr: hhmm(t.planArr), dep: hhmm(t.dep), arr: hhmm(t.arr),
   leave: hhmm(t.leave), door: hhmm(t.door), planLeave: hhmm(t.leave - (t.dep - t.plan)), delay: t.delay,
   cancelled: t.cancelled, absent: !!t.absent, live: t.live, cause: t.cause, fav: t.fav, gone: t.gone, late: t.late,
-  via: t.via && { name: t.via.name, arr: hhmm(t.via.arr), dep: hhmm(t.via.dep), wait: Math.floor(t.via.dep / MIN) - Math.floor(t.via.arr / MIN) },
+  via: t.via && { name: t.via.name, arr: hhmm(t.via.arr), dep: hhmm(t.via.dep), track: t.via.track, arrTrack: t.via.arrTrack, wait: Math.floor(t.via.dep / MIN) - Math.floor(t.via.arr / MIN) },
 });
 
 export function viewJson(v, now) {
