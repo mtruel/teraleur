@@ -1,5 +1,5 @@
 // Copie cohérente de la base pendant que le serveur tourne : node server/backup.js [fichier]
-// Copier directement terraleur.db pourrait tomber au milieu d'une écriture.
+// Copier directement teraleur.db pourrait tomber au milieu d'une écriture.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';

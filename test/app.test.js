@@ -208,7 +208,7 @@ test('heures de Paris sur un téléphone réglé ailleurs', () => {
 const wire = (t = trip()) => ({ id: t.id, from: A, to: B, fav: t.fav, change: 3, notif: t.notif });
 const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'p', auth: 'a' } });
 const tmp = (state) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terraleur-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teraleur-'));
   if (state) fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
   return dir;
 };
@@ -269,11 +269,11 @@ test('passage de state.json à SQLite : clés et téléphones repris, puis sauve
   const dir = tmp({ vapid, phones: { [a]: phone } }), st = new Store(dir);
   assert.deepEqual(st.data, { vapid, phones: { [a]: phone } });
   assert.equal(fs.existsSync(path.join(dir, 'state.json')), false);
-  assert.equal(fs.statSync(path.join(dir, 'terraleur.db')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(dir, 'teraleur.db')).mode & 0o777, 0o600);
   assert.deepEqual(new Store(dir).data, st.data);
 
   const script = path.resolve(import.meta.dirname, '../server/backup.js'), copy = tmp();
-  const backup = () => execFileSync(process.execPath, [script, path.join(copy, 'terraleur.db')], { env: { ...process.env, DATA_DIR: dir }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const backup = () => execFileSync(process.execPath, [script, path.join(copy, 'teraleur.db')], { env: { ...process.env, DATA_DIR: dir }, stdio: ['ignore', 'ignore', 'pipe'] });
   backup();
   st.put(hashOf('b'), sub(2), [wire()]); // le serveur continue d'écrire
   backup(); // remplace la copie précédente

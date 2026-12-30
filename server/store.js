@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import * as webpush from 'web-push';
 import { CHANGE } from '../public/trips.js';
 
-export const DB_FILE = 'terraleur.db';
+export const DB_FILE = 'teraleur.db';
 const MAX_PHONES = 500;
 const IDLE_DAYS = 90; // un téléphone qui n'a ni ouvert l'appli ni affiché de notification depuis est oublié
 

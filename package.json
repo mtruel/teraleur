@@ -1,5 +1,5 @@
 {
-  "name": "terraleur",
+  "name": "teraleur",
   "version": "0.1.0",
   "description": "Suivi d'un trajet TER quotidien, avec notifications push (PWA + petit serveur maison)",
   "type": "module",
