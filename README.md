@@ -92,3 +92,7 @@ La SNCF retire les trains du temps réel une fois passés : le serveur relève l
 Tant qu'un train n'est pas dans le temps réel, l'appli affiche « Prévu » et non « À l'heure ».
 
 Police : [Inter](https://rsms.me/inter/), licence OFL (`public/inter-LICENSE.txt`).
+
+## Licence
+
+© 2026 mtruel. Code sous licence [AGPL-3.0](LICENSE) : tu peux l'utiliser, le modifier et le partager, à condition de publier tes modifications sous la même licence, y compris si tu en fais un service en ligne. Dans ce cas, fais pointer le lien « Code source » de l'appli vers ta version.
