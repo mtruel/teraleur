@@ -281,7 +281,7 @@ function viewTrip(t) {
 }
 
 function status(t) {
-  const [c, text] = t.cancelled ? ['bad', t.absent ? 'Pas de train' : badText(t)] : t.gone ? ['gone', 'Parti'] : t.delay || t.via?.delay ? [t.late ? 'gone' : 'warn', lateText(t)] : t.live ? [t.late ? 'gone' : 'ok', 'À l’heure'] : ['plan', 'Prévu'];
+  const [c, text] = t.cancelled ? ['bad', t.absent ? 'Pas de train' : badText(t)] : t.gone ? ['gone', t.delay || t.via?.delay ? `Parti · ${lateText(t)}` : 'Parti'] : t.delay || t.via?.delay ? [t.late ? 'gone' : 'warn', lateText(t)] : t.live ? [t.late ? 'gone' : 'ok', 'À l’heure'] : ['plan', 'Prévu'];
   return `<span class="pill ${c}">${text}</span>`;
 }
 

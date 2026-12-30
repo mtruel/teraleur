@@ -4,7 +4,7 @@ Suit un trajet TER quotidien et prévient par notification en cas de retard ou d
 C'est une appli web installable sur Android (PWA), avec un petit serveur Node à héberger chez soi.
 
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
-- **Trajet** : tous les trains de la journée, ouverts sur le tien, et le meilleur choix si ça coince
+- **Trajet** : tous les trains de la journée, ouverts sur le tien, y compris ceux déjà passés avec leur retard ou leur suppression, et le meilleur choix si ça coince
   (le train encore attrapable qui arrive au plus près de l'heure habituelle). Les trajets avec un changement
   sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec le temps de changer (3 min, réglable).
   Tout est calculé sur les heures réelles, retards compris.
@@ -67,6 +67,7 @@ Le serveur relève ces images et relance les conteneurs avec Docker Compose. La 
 
 Horaires (GTFS) et temps réel (GTFS-RT) de la SNCF, via [transport.data.gouv.fr](https://transport.data.gouv.fr/datasets/horaires-sncf), licence ODbL. Aucune clé n'est nécessaire.
 La voie vient du flux SIRI Lite du même jeu de données, seulement pendant que l'appli est ouverte. La SNCF la publie peu avant le départ, et pas pour tous les trains : l'appli n'affiche rien tant qu'elle n'est pas annoncée, ni quand l'information a plus de 10 min.
+La SNCF retire les trains du temps réel une fois passés : le serveur relève le flux toutes les 5 min et garde en mémoire, jusqu'au lendemain, ceux qui étaient en retard ou supprimés. Un redémarrage efface cette mémoire.
 Tant qu'un train n'est pas dans le temps réel, l'appli affiche « Prévu » et non « À l'heure ».
 
 Police : [Inter](https://rsms.me/inter/), licence OFL (`public/inter-LICENSE.txt`).
