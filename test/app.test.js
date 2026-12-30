@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { compose } from '../public/message.js';
 import { addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
+import { nextAt, nextRides } from '../public/search.js';
 import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayList, dayTrains } from '../server/board.js';
 import { decide, payload, watch } from '../server/notify.js';
@@ -270,4 +271,34 @@ test('train prévu bien plus tôt mais très en retard : encore attrapable', () 
   r.updates.set(`T630|${DAY}`, { id: 'T630', added: false, cancelled: false, stops: [{ uic: A, dep: at(8, 5) }, { uic: B, arr: at(8, 17) }] });
   const v = viewJson(tripDay(trip(), trains(r, at(7, 40), DAY, d), DAY, at(7, 40)), at(7, 40));
   assert.deepEqual([v.best.plan, v.best.dep], ['06:30', '08:05']);
+});
+
+// --- Recherche ponctuelle ---
+const lookup = (r, at_, now, rts = { direct, vias: [] }) => nextRides({ ...board(rts, r, A, B, now), updatedAt: now }, at_, now);
+
+test('recherche : un train prévu plus tôt mais encore attrapable grâce à son retard est proposé', () => {
+  const r = rt({ T717: 20, T732: 1 });
+  assert.deepEqual(lookup(r, null, at(7, 35)).slice(0, 2).map((t) => [t.planAt, t.depAt]), [['07:17', '07:37'], ['07:47', '07:47']]);
+  assert.equal(lookup(r, at(7, 36), at(7, 0))[0].planAt, '07:17'); // de même pour une heure choisie
+  assert.equal(lookup(r, null, at(7, 38))[0].planAt, '07:47'); // cette fois il est parti
+});
+
+test('recherche : la première arrivée est signalée, jamais un train supprimé', () => {
+  const rides = lookup(rt({ T747: 'x', T82: 20 }), null, at(7, 40));
+  assert.deepEqual(rides.map((t) => [t.planAt, t.cancelled, t.best]), [['07:47', true, false], ['08:17', false, true], ['08:02', false, false], ['08:32', false, false]]);
+  const via = lookup(live({}), null, at(7, 45), routes)[0];
+  assert.deepEqual([via.depAt, via.arrAt, via.best, via.via.name], ['07:50', '08:01', true, 'Milieu']);
+});
+
+test('recherche : une heure déjà passée est celle de demain', () => {
+  assert.equal(nextAt('19:30', at(18, 0)), at(19, 30));
+  assert.equal(nextAt('07:17', at(18, 0, '20270104')), at(7, 17));
+  assert.equal(lookup(none, at(7, 17), at(18, 0, '20270104'))[0].day, 'demain');
+});
+
+test('recherche : après minuit, un train de la veille encore à venir est proposé', () => {
+  const night = addDays(DAY, 1), d = [T(23, 50)];
+  const r = { ...none, updates: new Map([[`T2350|${DAY}`, { id: 'T2350', added: false, cancelled: false, stops: [{ uic: A, dep: at(0, 20, night) }, { uic: B, arr: at(0, 32, night) }] }]]) };
+  const [t] = lookup(r, null, at(0, 10, night), { direct: d, vias: [] });
+  assert.deepEqual([t.planAt, t.depAt, t.wait], ['23:50', '00:20', 10]);
 });

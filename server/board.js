@@ -1,5 +1,5 @@
 // Trains entre deux gares, directs ou avec un changement, horaires et temps réel réunis. Rien ici ne dépend de la personne.
-import { MIN, addDays, dayOf, epoch } from '../public/time.js';
+import { MIN, addDays, dayOf, epoch, hhmm } from '../public/time.js';
 import { CHANGE } from '../public/trips.js';
 import { numOf, readAlerts } from './realtime.js';
 
@@ -83,6 +83,7 @@ export function dayList({ direct, vias }, rt, from, to, day, now, change = CHANG
 /** Tous les trains des prochains jours : c'est le téléphone qui choisit ce qu'il en montre. */
 export function board(routes, rt, from, to, now, change) {
   const today = dayOf(now);
-  const days = Object.fromEntries(Array.from({ length: DAYS }, (_, i) => addDays(today, i)).map((day) => [day, dayList(routes, rt, from, to, day, now, change)]));
+  const first = +hhmm(now).slice(0, 2) < 6 ? -1 : 0; // la nuit, un train de la veille très en retard peut encore passer
+  const days = Object.fromEntries(Array.from({ length: DAYS - first }, (_, i) => addDays(today, i + first)).map((day) => [day, dayList(routes, rt, from, to, day, now, change)]));
   return { days, updatedAt: rt.at || null, fresh: rt.fresh };
 }

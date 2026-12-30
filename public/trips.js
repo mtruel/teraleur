@@ -60,7 +60,7 @@ export function tripDay(trip, list, day, now) {
 }
 
 /** Une copie trop vieille garde retards et suppressions connus, mais plus les « à l'heure ». */
-function trust(list, board, now) {
+export function trust(list, board, now) {
   if (board.fresh && now - board.updatedAt < STALE) return list;
   return list.map((t) => (t.live && !t.delay && !t.cancelled ? { ...t, live: false } : t));
 }
