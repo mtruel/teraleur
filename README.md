@@ -4,7 +4,7 @@ Suit un trajet TER quotidien et prévient par notification en cas de retard ou d
 C'est une appli web installable sur Android (PWA), avec un petit serveur Node à héberger chez soi.
 
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
-- **Trajet** : tous les trains autour de l'horaire habituel, et le meilleur choix si ça coince
+- **Trajet** : tous les trains de la journée, ouverts sur le tien, et le meilleur choix si ça coince
   (le train encore attrapable qui arrive au plus près de l'heure habituelle). Les trajets avec un changement
   sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec le temps de changer (3 min, réglable).
   Tout est calculé sur les heures réelles, retards compris.
