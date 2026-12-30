@@ -20,6 +20,7 @@ const PUBLIC = path.resolve(import.meta.dirname, '../public');
 
 const store = new Store(DATA);
 const CODE = process.env.ACCESS_CODE || store.data.code;
+const OPEN = CODE === 'off'; // seulement derrière un réseau privé (LAN, VPN)
 const timetable = new Timetable(CACHE);
 const realtime = new Realtime();
 let ready = false;
@@ -103,7 +104,7 @@ const same = (a, b) => {
   const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
   return crypto.timingSafeEqual(h(a), h(b));
 };
-const loggedIn = (req) => same(/(?:^|;\s*)session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1] ?? '', session);
+const loggedIn = (req) => OPEN || same(/(?:^|;\s*)session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1] ?? '', session);
 let failures = [];
 
 // --- API -----------------------------------------------------------------------------------------
@@ -217,7 +218,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Terraleur écoute sur http://${HOST}:${PORT}`);
-  if (!process.env.ACCESS_CODE) console.log(`Code d'accès : ${CODE}`);
+  if (OPEN) console.log('Aucun code d’accès : à réserver à un réseau privé.');
+  else if (!process.env.ACCESS_CODE) console.log(`Code d'accès : ${CODE}`);
 });
 // Les écritures sont synchrones : on peut s'arrêter tout de suite.
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));

@@ -24,7 +24,7 @@ Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTP
 | `PORT`, `HOST` | `8080`, `127.0.0.1` | Adresse d'écoute |
 | `DATA_DIR` | `./data` | `state.json` : clés, configuration, abonnements. À sauvegarder, à garder privé |
 | `CACHE_DIR` | `DATA_DIR` | Export des horaires, retéléchargeable |
-| `ACCESS_CODE` | généré | Remplace le code d'accès |
+| `ACCESS_CODE` | généré | Remplace le code d'accès. `off` le supprime : seulement si l'appli n'est joignable que par un réseau privé (LAN, VPN) |
 | `VAPID_SUBJECT` | adresse du dépôt | Contact transmis au service push |
 
 `GET /healthz` répond 200 une fois les horaires chargés.
