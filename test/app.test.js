@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
+import bindings from 'gtfs-realtime-bindings';
 import path from 'node:path';
 import { compose } from '../public/message.js';
 import { addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
@@ -10,7 +11,7 @@ import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
 import { platformKey, readPlatforms } from '../server/platforms.js';
 import { decide, payload, watch } from '../server/notify.js';
-import { readAlerts, remember } from '../server/realtime.js';
+import { decodeTrips, readAlerts, remember } from '../server/realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
 
 const A = '87000001', B = '87000002', DAY = '20270105'; // un mardi
@@ -55,6 +56,26 @@ test('supprimé : le train précédent en retard devient le meilleur choix', () 
   assert.equal(v.state, 'bad');
   assert.equal(v.best.dep, '08:07');
   assert.deepEqual(v.trains.map((t) => t.dep), ['07:17', '07:32', '08:02', '08:07', '08:17', '08:32']);
+});
+
+test('identifiant : la date finale peut différer entre horaires et temps réel', () => {
+  const { FeedMessage } = bindings.transit_realtime, id = 'OCESN882F1187_F:TER:FR:Line::X::87000001:87000002:2:814:';
+  const d = [{ ...T(8, 2), id: `${id}20270628` }], t = trip();
+  const flux = (date, late, scheduleRelationship = 0) => decodeTrips(FeedMessage.encode(FeedMessage.fromObject({
+    header: { gtfsRealtimeVersion: '2.0', timestamp: 1 },
+    entity: [{ id: '1', tripUpdate: { trip: { tripId: `${id}20270625`, startDate: date, scheduleRelationship }, stopTimeUpdate: [
+      { stopId: `StopPoint:OCETrain TER-${A}`, departure: { time: (at(8, 2) + late * 60_000) / 1000, delay: late * 60 } },
+      { stopId: `StopPoint:OCETrain TER-${B}`, arrival: { time: (at(8, 14) + late * 60_000) / 1000, delay: late * 60 } }] } }],
+  })).finish()).updates;
+  const now = at(7, 10), list = (updates) => dayList({ direct: d, vias: [] }, { ...none, updates }, A, B, DAY, now, 3);
+  const event = (updates) => decide('before', t, favDay(t, list(updates), DAY, now), undefined, now).event;
+
+  assert.deepEqual(list(flux(DAY, 12)).map((x) => [x.live, x.delay]), [[true, 12]]);
+  assert.equal(list(flux(addDays(DAY, 1), 12))[0].live, false); // même train, un autre jour
+  assert.deepEqual([event(flux(DAY, 12)), event(flux(DAY, 0, 3))], ['warn', 'bad']); // les notifications aussi
+  const past = new Map();
+  remember(past, flux(DAY, 12), new Map(), at(8, 30));
+  assert.equal(dayTrains(d, { ...none, past }, A, B, DAY, at(8, 31))[0].delay, 12);
 });
 
 test('écran du trajet : toute la journée, mais un meilleur choix proche du train habituel', () => {
