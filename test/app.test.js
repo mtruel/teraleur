@@ -8,6 +8,7 @@ import { addDays, dayOf, epoch, hhmm, weekday } from '../public/time.js';
 import { nextAt, nextRides } from '../public/search.js';
 import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayList, dayTrains } from '../server/board.js';
+import { platformKey, readPlatforms } from '../server/platforms.js';
 import { decide, payload, watch } from '../server/notify.js';
 import { readAlerts } from '../server/realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
@@ -260,7 +261,7 @@ test('correspondance écartée si un direct fait presque aussi bien', () => {
 
 test('correspondance : proposée si ton train est supprimé, jamais prise pour ton train', () => {
   const now = at(7, 10), t = trip(), list = dayList(routes, live({ T82: 'x' }), A, B, DAY, now), v = viewJson(tripDay(t, list, DAY, now), now);
-  assert.deepEqual([v.best.dep, v.best.via], ['07:50', { name: 'Milieu', arr: '07:55', dep: '07:58', wait: 3 }]);
+  assert.deepEqual([v.best.dep, v.best.via], ['07:50', { name: 'Milieu', arr: '07:55', dep: '07:58', track: undefined, arrTrack: undefined, wait: 3 }]);
   assert.equal(favDay(470, list, DAY, now).fav.absent, true);
   const f = favDay(t.fav, list, DAY, now);
   assert.equal(compose(JSON.parse(JSON.stringify(payload('bad', t, f))), t, now).body, 'Meilleur choix : 07:50 via Milieu · Pars 07:36');
@@ -301,4 +302,34 @@ test('recherche : après minuit, un train de la veille encore à venir est propo
   const r = { ...none, updates: new Map([[`T2350|${DAY}`, { id: 'T2350', added: false, cancelled: false, stops: [{ uic: A, dep: at(0, 20, night) }, { uic: B, arr: at(0, 32, night) }] }]]) };
   const [t] = lookup(r, null, at(0, 10, night), { direct: d, vias: [] });
   assert.deepEqual([t.planAt, t.depAt, t.wait], ['23:50', '00:20', 10]);
+});
+
+// --- Voies ---
+const siri = (calls, num = '882') => `<Siri><EstimatedVehicleJourney><DataFrameRef>2027-01-05</DataFrameRef><TrainNumbers><TrainNumberRef>${num}</TrainNumberRef></TrainNumbers>${calls}</EstimatedVehicleJourney></Siri>`;
+const call = (uic, dep) => `<EstimatedCall><StopPointRef>FR:ScheduledStopPoint::${uic}</StopPointRef><ArrivalPlatformName>9</ArrivalPlatformName>${dep ? `<DeparturePlatformName>${dep}</DeparturePlatformName>` : ''}</EstimatedCall>`;
+
+test('voies : lecture du flux, même coupé n’importe où', async () => {
+  const xml = siri(call(A, '2b') + call(HUB) + call(B, 'Zone Rose'));
+  for (const size of [1, 7, 5000]) {
+    assert.deepEqual([...await readPlatforms(xml.match(new RegExp(`.{1,${size}}`, 'g')))], [[platformKey('882', DAY, A), '2B'], [platformKey('882', DAY, HUB), '9']]);
+  }
+  assert.equal((await readPlatforms([siri(call(A, '0'))])).size, 0);
+  await assert.rejects(readPlatforms([xml.slice(0, -10)]), /incomplet/);
+});
+
+test('voie affichée pour le bon train et la bonne gare, oubliée quand la copie est vieille', () => {
+  const now = at(7, 50), platforms = new Map([[platformKey('882', DAY, A), '3'], [platformKey('882', DAY, B), '4'], [platformKey('8817', '20270106', A), '5']]);
+  const b = { ...board({ direct, vias: [] }, { ...rt({ T82: 5 }), platforms }, A, B, now), updatedAt: now };
+  const v = viewJson(currentView(trip(), b, now), now);
+  assert.deepEqual(v.trains.filter((t) => t.track).map((t) => [t.plan, t.track, t.arrTrack]), [['08:02', '3', '4']]);
+  const old = viewJson(currentView(trip(), b, at(8, 1)), at(8, 1));
+  assert.deepEqual([old.fav.track, old.fav.delay], [undefined, 5]);
+  const cut = dayTrains(direct, { ...rt({ T82: 'x' }), platforms }, A, B, DAY, now).find((t) => t.cancelled);
+  assert.equal(cut.track, undefined);
+});
+
+test('correspondance : voie des deux trains', () => {
+  const platforms = new Map([[platformKey('F', DAY, A), '1'], [platformKey('F', DAY, HUB), '2'], [platformKey('S1', DAY, HUB), '5'], [platformKey('S1', DAY, B), '6']]);
+  const c = dayList(routes, { ...live({}), platforms }, A, B, DAY, at(7, 10)).find((t) => t.via);
+  assert.deepEqual([c.track, c.via.arrTrack, c.via.track, c.arrTrack], ['1', '2', '5', '6']);
 });

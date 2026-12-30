@@ -1,11 +1,15 @@
 // Trains entre deux gares, directs ou avec un changement, horaires et temps réel réunis. Rien ici ne dépend de la personne.
 import { MIN, addDays, dayOf, epoch, hhmm } from '../public/time.js';
 import { CHANGE } from '../public/trips.js';
+import { platformKey } from './platforms.js';
 import { numOf, readAlerts } from './realtime.js';
 
 const MAX_WAIT = 45; // minutes d'attente au plus entre les deux trains
 const GAIN = 5;      // un changement doit faire arriver au moins 5 min plus tôt qu'un direct
 const DAYS = 8; // aujourd'hui et les 7 jours suivants : assez pour trouver le prochain jour coché
+
+/** Voie du train dans cette gare, si elle est annoncée. `rt.platforms` manque pour les notifications, qui n'en parlent pas. */
+const platformOf = (rt, num, service, uic) => rt.platforms?.get(platformKey(num, service, uic));
 
 /** Les trains de `direct` le jour `day`, avec temps réel. */
 export function dayTrains(direct, rt, from, to, day, now) {
@@ -31,6 +35,10 @@ export function dayTrains(direct, rt, from, to, day, now) {
       } else if (info.cancelled) tr.cancelled = true;
       if (tr.cancelled) { tr.dep = tr.plan; tr.arr = tr.planArr; tr.delay = 0; }
       if (tr.cancelled || tr.delay) tr.cause = info.cause;
+      if (!tr.cancelled && t.mode === 'train') {
+        tr.track = platformOf(rt, t.num, service, from);
+        tr.arrTrack = platformOf(rt, t.num, service, to);
+      }
       out.push(tr);
     }
   }
@@ -41,7 +49,8 @@ export function dayTrains(direct, rt, from, to, day, now) {
     const b = i < 0 ? null : u.stops.slice(i + 1).find((s) => s.uic === to && !s.skipped && s.arr);
     const a = u.stops[i];
     if (!b || dayOf(a.dep) !== day) continue;
-    out.push({ num: numOf(u.id) ?? '', mode: 'train', plan: a.dep, planArr: b.arr, dep: a.dep, arr: b.arr, delay: 0, cancelled: false, live: true, cause: null });
+    const num = numOf(u.id) ?? '';
+    out.push({ num, track: platformOf(rt, num, u.date, from), arrTrack: platformOf(rt, num, u.date, to), mode: 'train', plan: a.dep, planArr: b.arr, dep: a.dep, arr: b.arr, delay: 0, cancelled: false, live: true, cause: null });
   }
   return out;
 }
@@ -61,7 +70,7 @@ function dayChanges(vias, direct, rt, from, to, day, now, change) {
         const wait = minute(t.dep) - minute(f.arr);
         if (wait >= change && wait <= MAX_WAIT && (!s || t.arr < s.arr)) s = t;
       }
-      if (s) all.push({ ...f, mode: f.mode === 'car' ? 'car' : s.mode, planArr: s.planArr, arr: s.arr, live: f.live && s.live, cause: f.cause ?? s.cause, via: { name, arr: f.arr, dep: s.dep, num: s.num } });
+      if (s) all.push({ ...f, mode: f.mode === 'car' ? 'car' : s.mode, planArr: s.planArr, arr: s.arr, arrTrack: s.arrTrack, live: f.live && s.live, cause: f.cause ?? s.cause, via: { name, arr: f.arr, dep: s.dep, num: s.num, arrTrack: f.arrTrack, track: s.track } });
     }
   }
   // Partir plus tôt pour arriver plus tard, ou à peine plus tôt qu'un direct, ne sert à rien.
