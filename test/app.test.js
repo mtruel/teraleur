@@ -10,6 +10,7 @@ import { nextAt, nextRides } from '../public/search.js';
 import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
 import { platformKey, readPlatforms } from '../server/platforms.js';
+import { problems } from '../server/health.js';
 import { decide, payload, watch } from '../server/notify.js';
 import { decodeTrips, readAlerts, remember } from '../server/realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
@@ -436,4 +437,19 @@ test('correspondance : voie des deux trains', () => {
   const platforms = new Map([[platformKey('F', DAY, A), '1'], [platformKey('F', DAY, HUB), '2'], [platformKey('S1', DAY, HUB), '5'], [platformKey('S1', DAY, B), '6']]);
   const c = dayList(routes, { ...live({}), platforms }, A, B, DAY, at(7, 10)).find((t) => t.via);
   assert.deepEqual([c.track, c.via.arrTrack, c.via.track, c.arrTrack], ['1', '2', '5', '6']);
+});
+
+test('surveillance : ce qui ne va plus alors que le serveur répond', () => {
+  const now = at(12, 0), min = 60_000;
+  const s = { started: now - 48 * 60 * min, timetable: now - 7 * 60 * min, realtime: now - 6 * min, loop: now - min, refusals: 0, refusedAt: 0 };
+  const seen = (change) => problems({ ...s, ...change }, now);
+  assert.deepEqual(seen({}), []);
+  assert.match(seen({ timetable: 0 })[0], /non chargés/);
+  assert.match(seen({ timetable: now - 37 * 60 * min })[0], /horaires/);
+  assert.match(seen({ realtime: now - 21 * min })[0], /temps réel/);
+  assert.match(seen({ loop: now - 11 * min })[0], /vérifiés/);
+  assert.match(seen({ refusals: 3, refusedAt: now - min })[0], /notifications/);
+  assert.deepEqual(seen({ refusals: 2, refusedAt: now - min }), [], 'un refus isolé est réessayé');
+  assert.deepEqual(seen({ refusals: 9, refusedAt: now - 61 * min }), [], 'refus ancien');
+  assert.deepEqual(seen({ started: now - min, realtime: 0, loop: 0 }), [], 'le serveur vient de démarrer');
 });

@@ -11,6 +11,7 @@ import { MIN, addDays, dayOf, epoch, hhmm, minutesToHhmm, weekday } from '../pub
 import { CHANGE, favDay } from '../public/trips.js';
 import { board, dayLegs, dayList } from './board.js';
 import { Timetable } from './gtfs.js';
+import { problems } from './health.js';
 import { decide, payload, watch } from './notify.js';
 import { Platforms } from './platforms.js';
 import { Realtime } from './realtime.js';
@@ -27,6 +28,7 @@ const timetable = new Timetable(CACHE);
 const realtime = new Realtime();
 const platforms = new Platforms();
 let ready = false;
+const health = { started: Date.now(), loop: 0, refusals: 0, refusedAt: 0 };
 
 // --- Notifications -------------------------------------------------------------------------------
 
@@ -41,10 +43,14 @@ async function push(id, message) {
   const { sub } = store.data.phones[id];
   try {
     await webpush.sendNotification(sub, JSON.stringify(message), { vapidDetails, TTL: 1800, urgency: 'high', timeout: 15_000 });
+    health.refusals = 0;
     return true;
   } catch (e) {
     if (e.statusCode === 404 || e.statusCode === 410) store.remove(id); // appli désinstallée ou abonnement renouvelé
-    else console.warn('Envoi push refusé :', e.statusCode ?? e.message);
+    else {
+      console.warn('Envoi push refusé :', e.statusCode ?? e.message);
+      health.refusals++; health.refusedAt = Date.now();
+    }
     return false;
   }
 }
@@ -85,7 +91,7 @@ async function checkAlerts(now = Date.now()) {
 async function alertLoop() {
   for (;;) {
     await realtime.follow();
-    if (ready) await checkAlerts().catch((e) => console.error('Vérification des alertes :', e));
+    if (ready) await checkAlerts().then(() => { health.loop = Date.now(); }, (e) => console.error('Vérification des alertes :', e));
     await sleep(MIN);
   }
 }
@@ -234,6 +240,11 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthz') { res.writeHead(ready ? 200 : 503); return res.end(ready ? 'ok' : 'chargement'); }
+    if (url.pathname === '/status') {
+      const list = problems({ ...health, timetable: timetable.at, realtime: realtime.at }, Date.now());
+      res.writeHead(list.length ? 503 : 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(list.join('\n') || 'ok');
+    }
     if (!url.pathname.startsWith('/api/')) return serveFile(req, res, url.pathname);
     const json = JSON.stringify(await api(req, url)), zip = json.length > 2000 && acceptsGzip(req);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(zip && { 'Content-Encoding': 'gzip' }) });

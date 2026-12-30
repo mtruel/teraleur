@@ -100,6 +100,9 @@ export class Realtime {
   #checked = 0;
   #pending = null;
 
+  /** Heure (ms) du dernier relevé reçu, donnée par la SNCF. */
+  get at() { return this.#data.at; }
+
   async #fetch(url) {
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
