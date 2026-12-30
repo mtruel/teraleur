@@ -179,7 +179,7 @@ function syncPush() {
 function eraseAll() {
   const run = syncing.then(async () => {
     try { await call('DELETE', 'watch'); }
-    catch { throw new Error('Rien n’a été effacé : le serveur ne répond pas. Réessaie dans un moment.'); }
+    catch { throw new Error('Rien n’a été effacé : le serveur ne répond pas. Veuillez réessayer dans un moment.'); }
     // L'adresse d'envoi cesse d'exister : même une vieille sauvegarde restaurée ne pourrait plus écrire ici.
     const reg = await navigator.serviceWorker?.getRegistration();
     await (await reg?.pushManager?.getSubscription())?.unsubscribe().catch(() => {});
@@ -472,7 +472,7 @@ function viewConfig() {
       <div class="list" role="radiogroup" aria-label="Notification à l’heure">${[[true, 'Oui'], [false, 'Non']].map(([v, l]) => `<button class="radio" role="radio" aria-checked="${c.ontime === v}" data-act="ontime" data-v="${v}">${l}<i aria-hidden="true"></i></button>`).join('')}</div>`;
   }
   h += `<div class="bottom"><button class="btn primary tall" id="next" data-act="next" ${ready ? '' : 'disabled'}>${c.step === 4 ? 'C’est parti' : 'Suivant'}</button>`;
-  if (c.step === 1) h += '<p class="credit">Tes trajets restent sur ce téléphone. Le serveur ne garde que ce qu’il faut pour t’alerter. <a href="#confidentialite">Confidentialité et mentions légales</a></p>';
+  if (c.step === 1) h += '<p class="credit">Le serveur enregistre le trajet uniquement pour envoyer les notifications. <a href="#confidentialite">Confidentialité et mentions légales</a></p>';
   h += c.step > 1 ? '<button class="btn bare" data-act="prev">Précédent</button>' : c.first ? '' : '<button class="btn bare" data-act="cancel">Annuler</button>';
   return h + '</div></div>';
 }
@@ -650,6 +650,6 @@ if ('serviceWorker' in navigator) {
 }
 if (location.hash === '#config') history.replaceState(null, '', '/');
 render();
-if (sessionStorage.getItem('erased')) { sessionStorage.removeItem('erased'); flash('Tout est effacé, sur ce téléphone et sur le serveur.'); }
+if (sessionStorage.getItem('erased')) { sessionStorage.removeItem('erased'); flash('Vos données ont été effacées.'); }
 syncPush().catch(() => {}).then(tick); // l'abonnement a pu être renouvelé par le navigateur
 refresh();
