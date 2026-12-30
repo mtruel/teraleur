@@ -101,3 +101,4 @@ input[type=date], input[type=time] { height: 44px; border-radius: 12px; border: 
 .bottom { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 #flash { position: fixed; left: 16px; right: 16px; bottom: max(20px, env(safe-area-inset-bottom)); margin: auto; max-width: 420px; background: var(--fg); color: var(--on-fg); border-radius: 14px; padding: 14px 16px; font-weight: 600; } #flash:empty { display: none; }
 #until { position: fixed; bottom: 0; left: 50%; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.paused { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .paused .btn { width: auto; flex-shrink: 0; }

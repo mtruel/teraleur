@@ -13,7 +13,6 @@ const ICON = {
   bad: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
   plan: '',
   swap: svg('<path d="M7 4v16M3 8l4-4 4 4M17 20V4M21 16l-4 4-4-4"/>'),
-  pause: svg('<path d="M10 5v14M14 5v14"/>'),
   train: svg('<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 17l-2 4M16 17l2 4"/>', label('Train')),
   car: svg('<rect x="4" y="4" width="16" height="13" rx="2"/><path d="M4 11h16M7 17v3M17 17v3"/>', label('Car')),
   pied: svg('<circle cx="13" cy="4" r="2"/><path d="M10 22l2-6-2-3 1-5 3 3h3M8 12l2-4"/>', label('À pied')),
@@ -204,7 +203,8 @@ const snoozeAttrs = (t, d) => `data-act="snooze" data-id="${t.id}" data-v="${d.d
 
 /** Pause longue en cours pour ce train : sa date de fin, sinon null. */
 const longPause = (n) => (isPaused({ pauseUntil: n.pauseUntil }, dayOf(Date.now())) ? n.pauseUntil : null);
-const resumeButton = (until, text) => `<button class="btn bare" data-act="resume" data-v="${until}">${ICON.pause}${text} ${dateText(until)} · Reprendre</button>`;
+const pausedRow = (when, attrs) => `<div class="paused"><span class="semi">En pause ${when}</span><button class="btn" ${attrs}>Reprendre</button></div>`;
+const longRow = (until) => pausedRow(`jusqu’au ${dateText(until)}`, `data-act="resume" data-v="${until}"`);
 // Plus rare que « Pas demain » : n'apparaît qu'une fois un jour mis en pause.
 const UNTIL = '<button class="btn bare" data-act="until">Plutôt jusqu’au…</button>';
 
@@ -212,13 +212,14 @@ function snoozeButton(t, v) {
   const [d] = snoozeDays(t, v), until = longPause(t.notif);
   // Sans notifications il n'y a rien à mettre en pause : proposer d'abord de les activer.
   if (!allowed()) return `<button class="btn bare" data-act="push">${ICON.bell}Activer les alertes</button>`;
-  if (until) return resumeButton(until, 'Jusqu’au');
-  return d ? `<div><button class="btn bare" ${snoozeAttrs(t, d)}>${ICON.pause}${d.off ? `En pause ${d.name} · Reprendre` : `Pas ${d.name}`}</button>${d.off ? UNTIL : ''}</div>` : '';
+  if (until) return longRow(until);
+  if (!d) return '';
+  return d.off ? `<div>${pausedRow(d.name, snoozeAttrs(t, d))}${UNTIL}</div>` : `<button class="btn bare" ${snoozeAttrs(t, d)}>Pas ${d.name}</button>`;
 }
 
 function snoozeBox(t, v) {
   const days = allowed() ? snoozeDays(t, v) : [], until = longPause(t.notif);
-  if (until) return resumeButton(until, 'En pause jusqu’au');
+  if (until) return `<div class="box">${longRow(until)}</div>`;
   return days.length ? `<div class="box"><span class="semi">Désactiver les alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div>${days.some((d) => d.off) ? UNTIL : ''}</div>` : '';
 }
 
@@ -293,7 +294,7 @@ function viewSettings(t) {
   h += `<div class="toggles">${sw('before', 'Retard ou suppression', 'Avant le départ')}${sw('ontime', 'À l’heure', 'Quand tout va bien')}${sw('veille', 'La veille', 'Train supprimé demain · dès 18:00')}</div>`;
   h += `<div class="box"><span class="semi">Me prévenir avant le départ</span>${chips(LEADS, n.lead, 'data-act="lead"')}</div>`;
   h += `<div class="box"><span class="semi">Jours</span><div class="days">${DAYS.map((d, i) => `<button class="chip" aria-pressed="${n.days[i]}" aria-label="${d}" data-act="day" data-v="${i}">${d[0].toUpperCase()}</button>`).join('')}</div></div>`;
-  h += `<div class="toggles"><div class="tg">${ICON.pause}<span class="col"><span class="semi">Pause</span><span class="muted small">${n.pauseUntil ? 'Jusqu’au (inclus)' : 'Vacances, télétravail'}</span></span>${n.pauseUntil ? `<input type="date" aria-label="Pause jusqu’au" value="${n.pauseUntil}" data-act="pause-date">` : ''}<button class="sw" role="switch" aria-checked="${!!n.pauseUntil}" aria-label="Pause" data-act="pause"><span></span></button></div></div>`;
+  h += `<div class="toggles"><div class="tg"><span class="col"><span class="semi">Pause</span><span class="muted small">${n.pauseUntil ? 'Jusqu’au (inclus)' : 'Vacances, télétravail'}</span></span>${n.pauseUntil ? `<input type="date" aria-label="Pause jusqu’au" value="${n.pauseUntil}" data-act="pause-date">` : ''}<button class="sw" role="switch" aria-checked="${!!n.pauseUntil}" aria-label="Pause" data-act="pause"><span></span></button></div></div>`;
   h += `<div class="box"><span class="col"><span class="semi">Temps pour changer de train</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
