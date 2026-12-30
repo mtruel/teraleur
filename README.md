@@ -6,7 +6,7 @@ C'est une appli web installable sur Android (PWA), avec un petit serveur Node à
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
 - **Trajet** : tous les trains autour de l'horaire habituel, et le meilleur choix si ça coince
   (le train encore attrapable qui arrive au plus près de l'heure habituelle). Les trajets avec un changement
-  sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec 3 min au moins pour changer.
+  sont proposés s'ils font arriver au moins 5 min plus tôt qu'un direct, avec le temps de changer (3 min, réglable).
   Tout est calculé sur les heures réelles, retards compris.
 - **Chercher un autre trajet** : les prochains trains entre deux gares, maintenant ou à partir d'une heure choisie,
   retards et changements compris. Seule la dernière recherche est retenue, sur le téléphone.
@@ -37,7 +37,7 @@ Pas de compte ni de code. Les trajets, le temps jusqu'à la gare et les réglage
 Une appli web fermée ne peut pas vérifier les trains de façon fiable, donc si les notifications sont activées le serveur garde, par téléphone :
 
 - l'adresse d'envoi donnée par le navigateur ;
-- pour chaque trajet : les deux gares, l'heure du train, et quand prévenir (types d'alerte, délai, jours, pause) ;
+- pour chaque trajet : les deux gares, l'heure du train, le temps minimum de correspondance, et quand prévenir (types d'alerte, délai, jours, pause) ;
 - ce qui a déjà été signalé, pour ne pas le répéter.
 
 Chaque téléphone se fait reconnaître par un secret aléatoire dont le serveur ne garde que l'empreinte (SHA-256). L'entrée est supprimée quand toutes les alertes sont coupées, quand l'abonnement expire, ou après 90 jours sans ouverture de l'appli ni notification. Le contenu des notifications est chiffré de bout en bout entre le serveur et le téléphone (Web Push).

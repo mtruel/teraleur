@@ -1,6 +1,6 @@
 import { nextAt, nextRides } from './search.js';
 import { hhmm } from './time.js';
-import { MARGIN, currentView, viewJson } from './trips.js';
+import { CHANGE, MARGIN, currentView, viewJson } from './trips.js';
 
 const svg = (d, extra = '') => `<svg class="i" viewBox="0 0 24 24" ${extra || 'aria-hidden="true"'}>${d}</svg>`;
 const label = (t) => `role="img" aria-label="${t}"`;
@@ -22,6 +22,7 @@ const ICON = {
 };
 const MODES = [['pied', 'À pied'], ['velo', 'Vélo'], ['trott', 'Trottinette']];
 const LEADS = [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']];
+const CHANGES = [2, 3, 5, 10, 15].map((m) => [m, `${m} min`]);
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
 const $app = document.getElementById('app'), $flash = document.getElementById('flash');
@@ -32,7 +33,7 @@ const hm = (m) => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(
 const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-let config = load('config');        // {trips: [...]}, seul exemplaire
+let config = load('config');        // {trips: [...], change}, seul exemplaire
 let boards = load('boards') ?? {};  // derniers trains reçus, par trajet « gare-gare »
 let S = null;                       // ce qu'on affiche, calculé à partir des deux
 let vapid = null;                   // clé publique du serveur pour les notifications
@@ -59,6 +60,7 @@ async function call(method, path, body) {
   return data;
 }
 
+const changeMin = () => config?.change ?? CHANGE; // pour tous les trajets
 const boardKey = (t) => `${t.from.uic}-${t.to.uic}`;
 
 /** Demande tous les trains entre les gares : cette requête ne dit ni lequel est le tien, ni d'où tu pars. */
@@ -66,7 +68,7 @@ async function fetchBoards(trips) {
   const keys = [...new Set(trips.map(boardKey))];
   return Object.fromEntries(await Promise.all(keys.map(async (k) => {
     const [from, to] = k.split('-');
-    return [k, await call('GET', `board?from=${from}&to=${to}`)];
+    return [k, await call('GET', `board?from=${from}&to=${to}&change=${changeMin()}`)];
   })));
 }
 
@@ -141,7 +143,7 @@ async function subscribe() {
 
 /** Tout ce que le serveur garde sur nous, en plus de l'abonnement. Ni noms, ni temps de trajet. */
 const watchList = () => (config?.trips ?? []).filter(({ notif: n }) => n.before || n.ontime || n.veille)
-  .map((t) => ({ id: t.id, from: t.from.uic, to: t.to.uic, fav: t.fav, notif: t.notif }));
+  .map((t) => ({ id: t.id, from: t.from.uic, to: t.to.uic, fav: t.fav, change: changeMin(), notif: t.notif }));
 const allowed = () => canPush() && Notification.permission === 'granted';
 /** Ce que le serveur devrait savoir, ou null s'il ne doit plus rien avoir. */
 const watched = () => { const list = watchList(); return allowed() && list.length ? JSON.stringify(list) : null; };
@@ -262,6 +264,7 @@ function viewSettings(t) {
   h += `<div class="box"><span class="semi">Me prévenir avant le départ</span>${chips(LEADS, n.lead, 'data-act="lead"')}</div>`;
   h += `<div class="box"><span class="semi">Jours</span><div class="days">${DAYS.map((d, i) => `<button class="chip" aria-pressed="${n.days[i]}" aria-label="${d}" data-act="day" data-v="${i}">${d[0].toUpperCase()}</button>`).join('')}</div></div>`;
   h += `<div class="toggles"><div class="tg">${ICON.pause}<span class="col"><span class="semi">Pause</span><span class="muted small">${n.pauseUntil ? 'Jusqu’au (inclus)' : 'Vacances, télétravail'}</span></span>${n.pauseUntil ? `<input type="date" aria-label="Pause jusqu’au" value="${n.pauseUntil}" data-act="pause-date">` : ''}<button class="sw" role="switch" aria-checked="${!!n.pauseUntil}" aria-label="Pause" data-act="pause"><span></span></button></div></div>`;
+  h += `<div class="box"><span class="col"><span class="semi">Temps pour changer de train</span><span class="muted small">Au minimum, pour tous les trajets</span></span>${chips(CHANGES, changeMin(), 'data-act="change"')}</div>`;
   if (pushOn) h += '<button class="btn" data-act="test">Envoyer une notification d’essai</button>';
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
@@ -283,7 +286,7 @@ async function loadSearch() {
   const s = search, asked = [...s.stations], [a, b] = asked;
   if (a && b && a.uic !== b.uic) {
     try {
-      const board = await call('GET', `board?from=${a.uic}&to=${b.uic}`);
+      const board = await call('GET', `board?from=${a.uic}&to=${b.uic}&change=${changeMin()}`);
       if (!samePair(s.stations, asked)) return; // gares changées entre-temps
       s.board = board; s.error = null;
       save('search', asked); // une seule, la dernière
@@ -397,7 +400,7 @@ async function finishConfig() {
   // La permission doit être demandée dans la foulée de l'appui sur le bouton.
   const asked = askPush().catch((e) => e);
   setBoards(await fetchBoards(c.trips));
-  config = { trips: c.trips };
+  config = { ...config, trips: c.trips };
   save('config', config);
   navigator.storage?.persist?.(); // seul exemplaire : demander au navigateur de ne pas l'effacer
   cfg = null;
@@ -451,6 +454,7 @@ const ACTIONS = {
   tab: (d) => { history.replaceState(null, '', `#settings/${d.id}`); render(); },
   toggle: (d) => saveNotif((n) => { n[d.v] = !n[d.v]; }),
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),
+  change: (d) => { config = { ...config, change: +d.v }; save('config', config); render(); return refresh(); },
   day: (d) => saveNotif((n) => { n.days[+d.v] = !n.days[+d.v]; }),
   pause: () => saveNotif((n) => { n.pauseUntil = n.pauseUntil ? null : inDays(7); }),
   push: async () => { await enablePush(); render(); flash('Notifications activées'); },

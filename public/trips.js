@@ -3,6 +3,7 @@
 import { MIN, addDays, dayLabel, dayOf, epoch, hhmm, weekday } from './time.js';
 
 export const MARGIN = 4;          // minutes gardées sur le quai
+export const CHANGE = 3;          // minutes qu'il faut au moins pour changer de train, sauf réglage contraire
 const FAV_TOLERANCE = 5 * MIN;    // un horaire décalé de quelques minutes reste « ton train »
 const AFTER = 60 * MIN;           // on garde le trajet du jour affiché 1 h après le départ
 const STALE = 10 * MIN;           // au-delà, une copie ne permet plus d'affirmer « à l'heure »

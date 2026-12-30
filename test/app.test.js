@@ -163,7 +163,7 @@ test('heures de Paris sur un téléphone réglé ailleurs', () => {
   assert.equal(weekday(DAY), 1);
 });
 
-const wire = (t = trip()) => ({ id: t.id, from: A, to: B, fav: t.fav, notif: t.notif });
+const wire = (t = trip()) => ({ id: t.id, from: A, to: B, fav: t.fav, change: 3, notif: t.notif });
 const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'p', auth: 'a' } });
 const tmp = (state) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terraleur-'));
@@ -175,6 +175,8 @@ test('le serveur ne garde que les trains à surveiller', () => {
   assert.deepEqual(cleanTrains([{ ...wire(), label: 'Aller', before: { mode: 'velo', min: 10 }, after: { min: 5 } }]), [wire()]);
   assert.throws(() => cleanTrains([{ ...wire(), fav: '8' }]), /Horaire/);
   assert.throws(() => cleanTrains([{ ...wire(), to: A }]), /Gares/);
+  assert.deepEqual(cleanTrains([{ ...wire(), change: undefined }]), [wire()]); // appli pas encore à jour
+  assert.throws(() => cleanTrains([{ ...wire(), change: 0 }]), /correspondance/);
 });
 
 test('abonnement : seulement vers un vrai service push', () => {
@@ -244,6 +246,11 @@ test('correspondance : ce sont les heures réelles qui comptent', () => {
   assert.deepEqual(change({ F: 4, S1: 4 }), ['07:54', '07:59', '08:02', '08:05']); // le second, en retard aussi, est rattrapé
   assert.deepEqual(change({ S1: 'x', T82: 'x' }), ['07:50', '07:55', '08:06', '08:09']);
   assert.equal(change({ F: 'x' }), undefined);
+});
+
+test('correspondance : temps de changement réglable', () => {
+  const via = (change) => dayList(routes, live({ T82: 'x' }), A, B, DAY, at(7, 10), change).filter((t) => t.via).map((t) => hhmm(t.via.dep));
+  assert.deepEqual([via(2), via(3), via(4), via(11), via(12)], [['07:58'], ['07:58'], ['08:06'], ['08:06'], []]);
 });
 
 test('correspondance écartée si un direct fait presque aussi bien', () => {
