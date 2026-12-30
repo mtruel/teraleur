@@ -219,7 +219,7 @@ function snoozeButton(t, v) {
 function snoozeBox(t, v) {
   const days = allowed() ? snoozeDays(t, v) : [], until = longPause(t.notif);
   if (until) return resumeButton(until, 'En pause jusqu’au');
-  return days.length ? `<div class="box"><span class="semi">Pas d’alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div>${days.some((d) => d.off) ? UNTIL : ''}</div>` : '';
+  return days.length ? `<div class="box"><span class="semi">Désactiver les alertes pour ce train</span><div class="chips">${days.map((d) => `<button class="chip" aria-pressed="${d.off}" ${snoozeAttrs(t, d)}>${d.name[0].toUpperCase() + d.name.slice(1)}</button>`).join('')}</div>${days.some((d) => d.off) ? UNTIL : ''}</div>` : '';
 }
 
 function bigCard(t, v) {
