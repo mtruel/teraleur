@@ -15,6 +15,11 @@ const FOLLOW = 5 * MIN;   // relevé de fond, écran fermé
 const MAX_AGE = 10 * MIN; // au-delà, on n'affirme plus rien sur l'état des trains
 
 export const numOf = (tripId) => /^OCESN(\d+)/.exec(tripId || '')?.[1] ?? null;
+/**
+ * Un train un jour donné, pour rapprocher horaires et temps réel. L'identifiant SNCF finit par une date de fin
+ * qui n'est pas toujours la même des deux côtés : on l'ignore, sinon un retard passerait inaperçu.
+ */
+export const runKey = (tripId, service) => `${tripId.replace(/:\d{8}$/, '')}|${service}`;
 const ms = (ev) => (ev?.time ? Number(ev.time) * 1000 : null);
 
 export function decodeTrips(buf) {
@@ -24,7 +29,7 @@ export function decodeTrips(buf) {
     if (!u) continue;
     const rel = u.trip.scheduleRelationship;
     const cancelled = rel === TRIP.CANCELED || rel === TRIP.DELETED;
-    updates.set(`${u.trip.tripId}|${u.trip.startDate}`, {
+    updates.set(runKey(u.trip.tripId, u.trip.startDate), {
       id: u.trip.tripId, date: u.trip.startDate,
       added: rel === TRIP.ADDED, cancelled,
       upset: cancelled || u.stopTimeUpdate.some((s) => s.scheduleRelationship === SKIPPED || s.departure?.delay >= 60 || s.arrival?.delay >= 60),

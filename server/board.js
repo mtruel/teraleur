@@ -2,7 +2,7 @@
 import { MIN, addDays, dayOf, epoch, hhmm } from '../public/time.js';
 import { CHANGE, connect, join } from '../public/trips.js';
 import { platformKey } from './platforms.js';
-import { numOf, readAlerts } from './realtime.js';
+import { numOf, readAlerts, runKey } from './realtime.js';
 
 const MAX_WAIT = 45; // minutes d'attente au plus entre les deux trains
 const GAIN = 5;      // un changement doit faire arriver au moins 5 min plus tôt qu'un direct
@@ -24,7 +24,7 @@ export function dayTrains(direct, rt, from, to, day, now) {
       };
       tr.dep = tr.plan; tr.arr = tr.planArr;
       const info = readAlerts(rt.alerts.get(t.num), day, day === today);
-      const key = `${t.id}|${service}`;
+      const key = runKey(t.id, service);
       const u = (rt.fresh && rt.updates.get(key)) || (tr.plan <= now && rt.past?.get(key)); // passé : dernier état connu
       if (u) {
         const a = u.stops.find((s) => s.uic === from), b = u.stops.findLast((s) => s.uic === to);
