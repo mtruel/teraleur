@@ -4,9 +4,9 @@
   "description": "Suivi d'un trajet TER quotidien, avec notifications push (PWA + petit serveur maison)",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.16" },
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --test"
   },
   "dependencies": {

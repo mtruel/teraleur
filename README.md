@@ -31,7 +31,7 @@ Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTP
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `PORT`, `HOST` | `8080`, `127.0.0.1` | Adresse d'écoute |
-| `DATA_DIR` | `./data` | `state.json` : clés d'envoi, abonnements et trains à surveiller. À sauvegarder, à garder privé |
+| `DATA_DIR` | `./data` | `terraleur.db` (SQLite) : clés d'envoi, abonnements et trains à surveiller. À sauvegarder, à garder privé |
 | `CACHE_DIR` | `DATA_DIR` | Export des horaires, retéléchargeable |
 | `VAPID_SUBJECT` | adresse du dépôt | Contact transmis au service push |
 
@@ -54,6 +54,18 @@ L'API est ouverte à tous. L'appli est prévue pour passer par un tunnel Cloudfl
 Les horaires sont gardés en mémoire sous forme compacte : compter environ 150 Mo.
 
 `GET /healthz` répond 200 une fois les horaires chargés.
+
+## Sauvegarde
+
+Si `terraleur.db` est perdue, chaque téléphone doit réactiver ses alertes. Pour la copier sans arrêter le serveur :
+
+```sh
+docker exec terraleur node server/backup.js   # écrit et vérifie /data/backup/terraleur.db
+```
+
+C'est cette copie qu'il faut sauvegarder, pas la base en service. Pour restaurer : arrêter le conteneur, remettre la copie à la place de `terraleur.db` (supprimer un éventuel `terraleur.db-journal`, propriétaire uid 1000), redémarrer.
+
+L'ancien `state.json` est repris au premier démarrage, puis supprimé.
 
 ## Déploiement continu
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import bindings from 'gtfs-realtime-bindings';
@@ -246,7 +247,7 @@ test('téléphone inchangé : rien n’est réécrit, sauf la date une fois par 
   st.put(a, sub(1), [wire()], 0);
   st.save = () => { writes++; };
   st.put(a, sub(1), [wire()], 3600_000);
-  st.touch(st.data.phones[a], 3600_000);
+  st.touch(a, 3600_000);
   assert.equal(writes, 0);
   st.put(a, sub(1), [wire()], 2 * 86_400_000);
   assert.deepEqual([writes, st.data.phones[a].seen], [1, 2 * 86_400_000]);
@@ -255,11 +256,27 @@ test('téléphone inchangé : rien n’est réécrit, sauf la date une fois par 
 
 test('reprise de la v0 : les alertes continuent, la configuration est effacée du serveur', () => {
   const dir = tmp({ code: 'c', secret: 's', vapid: { publicKey: 'pub', privateKey: 'priv' }, config: { trips: [trip()] }, subs: [sub(1)], sent: { k: { last: 'ok' } } });
-  const st = new Store(dir), raw = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), [p] = Object.values(st.data.phones);
+  const st = new Store(dir), raw = JSON.stringify(st.data), [p] = Object.values(st.data.phones);
   assert.deepEqual([st.data.vapid.publicKey, p.trains[0].walk, p.sent.k.last], ['pub', 10, 'ok']);
   assert.doesNotMatch(raw, /"(label|mode|config|code|secret|name)"/);
   st.put(hashOf('a'), sub(1), [wire()]); // le téléphone ouvre la nouvelle version
   assert.deepEqual(Object.values(st.data.phones).map((x) => [x.trains[0].walk, x.sent.k.last]), [[undefined, 'ok']]);
+});
+
+test('passage de state.json à SQLite : clés et téléphones repris, puis sauvegarde en service', () => {
+  const vapid = { publicKey: 'pub', privateKey: 'priv' }, phone = { sub: sub(1), trains: [wire()], sent: { k: { last: 'ok' } }, seen: 5 }, a = hashOf('a');
+  const dir = tmp({ vapid, phones: { [a]: phone } }), st = new Store(dir);
+  assert.deepEqual(st.data, { vapid, phones: { [a]: phone } });
+  assert.equal(fs.existsSync(path.join(dir, 'state.json')), false);
+  assert.equal(fs.statSync(path.join(dir, 'terraleur.db')).mode & 0o777, 0o600);
+  assert.deepEqual(new Store(dir).data, st.data);
+
+  const script = path.resolve(import.meta.dirname, '../server/backup.js'), copy = tmp();
+  const backup = () => execFileSync(process.execPath, [script, path.join(copy, 'terraleur.db')], { env: { ...process.env, DATA_DIR: dir }, stdio: ['ignore', 'ignore', 'pipe'] });
+  backup();
+  st.put(hashOf('b'), sub(2), [wire()]); // le serveur continue d'écrire
+  backup(); // remplace la copie précédente
+  assert.deepEqual(new Store(copy).data, st.data);
 });
 
 // --- Correspondances ---

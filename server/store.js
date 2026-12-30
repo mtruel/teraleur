@@ -1,11 +1,14 @@
-// État du serveur dans un seul fichier JSON : clés d'envoi, et pour chaque téléphone l'abonnement push,
+// État du serveur dans une base SQLite : clés d'envoi, et pour chaque téléphone l'abonnement push,
 // les trains à surveiller et les alertes déjà envoyées. Ni compte, ni nom, ni temps de trajet.
+// Tout est lu en mémoire au démarrage ; ensuite, chaque changement n'écrit que la ligne du téléphone concerné.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import * as webpush from 'web-push';
 import { CHANGE } from '../public/trips.js';
 
+export const DB_FILE = 'terraleur.db';
 const MAX_PHONES = 500;
 const IDLE_DAYS = 90; // un téléphone qui n'a ni ouvert l'appli ni affiché de notification depuis est oublié
 
@@ -14,17 +17,39 @@ export const hashOf = (secret) => crypto.createHash('sha256').update(secret).dig
 export class Store {
   constructor(dir) {
     fs.mkdirSync(dir, { recursive: true });
-    this.file = path.join(dir, 'state.json');
-    const old = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : {};
-    this.data = { vapid: old.vapid ?? webpush.generateVAPIDKeys(), phones: old.phones ?? fromV0(old) };
-    this.save();
+    const file = path.join(dir, DB_FILE);
+    fs.closeSync(fs.openSync(file, 'a', 0o600)); // SQLite la créerait lisible par tous
+    // `timeout` : une sauvegarde en cours fait patienter l'écriture au lieu de la faire échouer.
+    this.db = new DatabaseSync(file, { timeout: 5000 });
+    this.db.exec(`PRAGMA secure_delete = ON; -- un téléphone effacé l'est aussi dans le fichier
+      CREATE TABLE IF NOT EXISTS vapid (publicKey TEXT NOT NULL, privateKey TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS phones (id TEXT PRIMARY KEY, sub TEXT NOT NULL, trains TEXT NOT NULL, sent TEXT NOT NULL, seen INTEGER NOT NULL) WITHOUT ROWID;`);
+    this.upsert = this.db.prepare('INSERT OR REPLACE INTO phones (id, sub, trains, sent, seen) VALUES (?, ?, ?, ?, ?)');
+    this.erase = this.db.prepare('DELETE FROM phones WHERE id = ?');
+    const readKeys = () => this.db.prepare('SELECT publicKey, privateKey FROM vapid').get();
+    if (!readKeys()) this.init(path.join(dir, 'state.json'));
+    const phones = this.db.prepare('SELECT * FROM phones').all()
+      .map(({ id, sub, trains, sent, seen }) => [id, { sub: JSON.parse(sub), trains: JSON.parse(trains), sent: JSON.parse(sent), seen }]);
+    this.data = { vapid: { ...readKeys() }, phones: Object.fromEntries(phones) };
   }
 
-  save() {
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
+  /** Base neuve : reprend l'ancien fichier JSON s'il existe, en une seule transaction, puis le supprime. */
+  init(json) {
+    const old = fs.existsSync(json) ? JSON.parse(fs.readFileSync(json, 'utf8')) : {};
+    const { publicKey, privateKey } = old.vapid ?? webpush.generateVAPIDKeys();
+    this.db.exec('BEGIN');
+    this.db.prepare('INSERT INTO vapid VALUES (?, ?)').run(publicKey, privateKey);
+    for (const [id, phone] of Object.entries(old.phones ?? fromV0(old))) this.write(id, phone);
+    this.db.exec('COMMIT');
+    fs.rmSync(json, { force: true });
   }
+
+  write(id, { sub, trains, sent, seen }) {
+    this.upsert.run(id, JSON.stringify(sub), JSON.stringify(trains), JSON.stringify(sent), seen);
+  }
+
+  /** Enregistre ce qui a changé pour ce téléphone. */
+  save(id) { this.write(id, this.data.phones[id]); }
 
   /** Ce téléphone, ou le même appareil sous un autre secret, est-il déjà inscrit ? */
   knows(id, sub) {
@@ -32,30 +57,31 @@ export class Store {
   }
 
   /** Note que ce téléphone est toujours là. Au jour près : inutile d'écrire sur la carte SD à chaque fois. */
-  touch(phone, now = Date.now()) {
-    if (now - phone.seen < 86_400_000) return;
+  touch(id, now = Date.now()) {
+    const phone = this.data.phones[id];
+    if (!phone || now - phone.seen < 86_400_000) return;
     phone.seen = now;
-    this.save();
+    this.save(id);
   }
 
   /** Enregistre un téléphone, ou met à jour ses trains sans oublier ce qui lui a déjà été signalé. */
   put(id, sub, trains, now = Date.now()) {
     const { phones } = this.data, known = phones[id];
-    if (known && JSON.stringify([known.sub, known.trains]) === JSON.stringify([sub, trains])) { this.touch(known, now); return true; }
+    if (known && JSON.stringify([known.sub, known.trains]) === JSON.stringify([sub, trains])) { this.touch(id, now); return true; }
     // Même appareil sous un autre secret (données effacées, ou version précédente de l'appli) : on le remplace.
     const same = Object.keys(phones).find((k) => phones[k].sub.endpoint === sub.endpoint);
     const sent = (phones[id] ?? phones[same])?.sent ?? {};
-    if (same && same !== id) delete phones[same];
-    if (!phones[id] && Object.keys(phones).length >= MAX_PHONES) return false;
+    if (!phones[id] && !same && Object.keys(phones).length >= MAX_PHONES) return false;
     phones[id] = { sub, trains, sent, seen: now };
-    this.save();
+    this.save(id);
+    if (same && same !== id) this.remove(same); // après l'ajout : une coupure entre les deux ne perd rien
     return true;
   }
 
   remove(id) {
     if (!this.data.phones[id]) return;
     delete this.data.phones[id];
-    this.save();
+    this.erase.run(id);
   }
 
   purge(now = Date.now()) {

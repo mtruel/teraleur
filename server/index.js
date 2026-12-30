@@ -70,8 +70,7 @@ async function checkTrain(id, train, now) {
     const limit = addDays(dayOf(now), -2);
     for (const k of Object.keys(phone.sent)) if (k.split('|')[2] < limit) delete phone.sent[k];
     // Le téléphone a pu se réenregistrer pendant l'envoi : ce qui vient d'être signalé reste signalé.
-    if (store.data.phones[id]) store.data.phones[id].sent = phone.sent;
-    store.save();
+    if (store.data.phones[id]) { store.data.phones[id].sent = phone.sent; store.save(id); }
   }
 }
 
@@ -186,11 +185,7 @@ async function api(req, url) {
       return {};
     }
     case 'DELETE /api/watch': store.remove(phoneOf(req)); return {};
-    case 'POST /api/watch/seen': { // une notification s'est affichée : le téléphone est toujours là
-      const phone = store.data.phones[phoneOf(req)];
-      if (phone) store.touch(phone);
-      return {};
-    }
+    case 'POST /api/watch/seen': store.touch(phoneOf(req)); return {}; // une notification s'est affichée : le téléphone est toujours là
     case 'POST /api/watch/test': {
       const id = phoneOf(req);
       if (!store.data.phones[id]) throw new HttpError(404, 'Aucune notification n’est activée');
