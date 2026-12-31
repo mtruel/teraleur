@@ -235,6 +235,7 @@ test('mentions légales : ce qui manque se voit, et le texte du serveur ne peut 
   assert.equal(viewPrivacy({ editor: '', contact: 'x', host: '' }, false, esc).match(/À compléter/g).length, 2);
   const full = viewPrivacy({ editor: 'A\nB', contact: '<b>', host: 'H' }, false, esc);
   assert.ok(full.includes('A<br>B') && full.includes('&lt;b>') && !full.includes('À compléter'));
+  assert.match(viewPrivacy(null, false, esc, true), /aria-checked="true"[^>]*data-act="uncount"/);
   assert.ok(!full.includes('data-act="erase"') && viewPrivacy(null, true, esc).includes('data-act="erase"')); // à confirmer d'abord
 });
 

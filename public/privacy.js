@@ -3,7 +3,7 @@
 const link = (url, text) => `<a href="${url}" target="_blank" rel="noreferrer">${text}</a>`;
 
 /** `legal` : ce que le serveur sait de son éditeur (LEGAL_* dans le README), null s'il n'a pas répondu. */
-export function viewPrivacy(legal, erasing, esc) {
+export function viewPrivacy(legal, erasing, esc, uncounted = false) {
   const missing = '<strong class="todo">À compléter avant l’ouverture au public</strong>';
   const field = (name, text) => `<dt>${name}</dt><dd>${text ? esc(text).replaceAll('\n', '<br>') : legal ? missing : 'Indisponible hors ligne'}</dd>`;
   const box = (title, body) => `<section class="box"><h3>${title}</h3>${body}</section>`;
@@ -18,7 +18,8 @@ export function viewPrivacy(legal, erasing, esc) {
     <p>Lors de l’inscription aux notifications, votre adresse IP est conservée une heure au plus, afin d’éviter les abus.</p>
     <p>L’application n’utilise ni cookies, ni publicité. Le stockage du navigateur sert à son fonctionnement et aux statistiques ci-dessous.</p>`)
   + box('Statistiques', `<p>Le serveur compte les ouvertures, les appareils, les installations, les recherches et les notifications. Il ne garde que des totaux par jour, pendant 25 mois au plus, sans savoir qui a fait quoi.</p>
-    <p>Pour ne pas être compté deux fois, votre téléphone retient la date de votre dernière ouverture. Cette date n’est pas envoyée au serveur.</p>`)
+    <p>Pour ne pas être compté deux fois, votre téléphone retient la date de votre dernière ouverture. Cette date n’est pas envoyée au serveur.</p>
+    <div class="tg"><span class="col"><span class="semi">Ne pas compter cet appareil</span><span class="muted small">Ouvertures, installation et recherches</span></span><button class="sw" role="switch" aria-checked="${uncounted}" aria-label="Ne pas compter cet appareil" data-act="uncount"><span></span></button></div>`)
   + box('Prestataires', `<p>Cloudflare achemine les échanges avec le serveur : il a accès à votre adresse IP et au contenu de ces échanges. Le service de votre navigateur (Google, Mozilla, Apple ou Microsoft) transmet les notifications, sans pouvoir les lire. OVHcloud héberge une sauvegarde chiffrée, en France.</p>
     <p>Cloudflare et ces services peuvent traiter des données hors de l’Union européenne, notamment aux États-Unis. ${link('https://www.cloudflare.com/fr-fr/privacypolicy/', 'Politique de Cloudflare')}</p>
     <p>Vos données ne sont ni vendues, ni transmises à la SNCF.</p>`)

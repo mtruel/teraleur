@@ -94,12 +94,13 @@ function compute(now = Date.now()) {
 }
 
 // Statistiques : le serveur n'additionne que des totaux. Ce qui évite de compter deux fois reste ici.
-const count = (...names) => call('POST', 'count', names);
+const uncounted = () => !!load('uncounted'); // « Ne pas compter cet appareil » : plus rien n'est envoyé
+const count = async (...names) => { if (!uncounted()) await call('POST', 'count', names); };
 const PAUSE = 30 * 60_000; // au-delà, revenir dans l'appli est une nouvelle ouverture
 const installedApp = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
 function countVisit() {
-  if (document.hidden) return;
+  if (document.hidden || uncounted()) return;
   const now = Date.now(), day = dayOf(now), last = load('visit') ?? {}, app = installedApp();
   const names = [now - (last.at ?? 0) > PAUSE && 'open', last.day !== day && 'device', app && last.app !== day && 'app'].filter(Boolean);
   save('visit', { at: now, day, app: app ? day : last.app });
@@ -109,7 +110,7 @@ function countVisit() {
 
 /** Une fois par appareil : à l'installation (Chrome), sinon à la première ouverture depuis l'écran d'accueil (iPhone). */
 function countInstall() {
-  if (load('installed')) return;
+  if (uncounted() || load('installed')) return;
   save('installed', true);
   count('install').catch(() => localStorage.removeItem('installed'));
 }
@@ -523,7 +524,7 @@ async function finishConfig() {
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
   if (view === 'confidentialite') {
-    $app.innerHTML = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="leave" aria-label="Retour">${ICON.back}</button><h2 class="title2">Confidentialité et mentions légales</h2></div><div class="legal">${viewPrivacy(legal, erasing, esc)}</div>`;
+    $app.innerHTML = `<div class="back-row" style="justify-content:flex-start"><button class="round" data-act="leave" aria-label="Retour">${ICON.back}</button><h2 class="title2">Confidentialité et mentions légales</h2></div><div class="legal">${viewPrivacy(legal, erasing, esc, uncounted())}</div>`;
     if (!legal) call('GET', 'legal').then((l) => { legal = l; if (onPrivacy()) render(); }).catch(() => {});
     return;
   }
@@ -582,6 +583,11 @@ const ACTIONS = {
   leave: () => { location.hash = cfg ? 'config' : config ? `settings/${config.trips[0].id}` : ''; },
   'erase-ask': () => { erasing = !erasing; render(); },
   erase: eraseAll,
+  uncount: () => {
+    save('uncounted', !uncounted());
+    if (uncounted()) localStorage.removeItem('visit'); else countVisit();
+    render();
+  },
   tab: (d) => { history.replaceState(null, '', `#settings/${d.id}`); render(); },
   toggle: (d) => saveNotif((n) => { n[d.v] = !n[d.v]; }),
   lead: (d) => saveNotif((n) => { n.lead = +d.v; }),

@@ -60,6 +60,7 @@ Les chiffres sont approximatifs :
 
 - une installation est comptée quand Chrome l'annonce, ou à la première ouverture depuis l'écran d'accueil (iPhone) ; une désinstallation ne se voit pas ;
 - sur iPhone, Safari et l'appli installée ont chacun leur stockage, donc comptent comme deux appareils ;
+- « Ne pas compter cet appareil », dans la page Confidentialité, coupe tout envoi depuis ce téléphone (à refaire après « Tout effacer ») ; ses alertes restent dans les totaux d'inscrits et de notifications ;
 - `POST /api/count` est public : quelqu'un de mal intentionné peut gonfler les totaux, rien de plus.
 
 ## Sur Internet
