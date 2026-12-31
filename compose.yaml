@@ -1,8 +1,8 @@
 # Exemple : l'app doit être servie en HTTPS par un reverse proxy (obligatoire pour l'installer et pour les notifications).
 services:
-  terraleur:
+  teraleur:
     build: .
-    container_name: terraleur
+    container_name: teraleur
     restart: unless-stopped
     mem_limit: 512m
     ports: ["127.0.0.1:8080:8080"]

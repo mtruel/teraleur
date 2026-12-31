@@ -36,7 +36,7 @@ const health = { started: Date.now(), loop: 0, refusals: 0, refusedAt: 0 };
 
 const vapidDetails = {
   // Contact demandé par le protocole : visible du service push (Google), donc rien de personnel par défaut.
-  subject: process.env.VAPID_SUBJECT || 'https://github.com/mtruel/terraleur',
+  subject: process.env.VAPID_SUBJECT || 'https://github.com/mtruel/teraleur',
   publicKey: store.data.vapid.publicKey, privateKey: store.data.vapid.privateKey,
 };
 

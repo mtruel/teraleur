@@ -2,7 +2,6 @@
 
 Suit un trajet TER quotidien et prévient par notification en cas de retard ou de suppression.
 C'est une appli web installable sur Android (PWA), avec un petit serveur Node à héberger chez soi.
-Le dépôt, l'image Docker et le conteneur gardent leur nom d'origine, `terraleur`.
 
 - **Accueil** : le prochain trajet, son état, l'heure où partir de chez soi.
 - **Trajet** : tous les trains de la journée, ouverts sur le tien, y compris ceux déjà passés avec leur retard ou leur suppression, et le meilleur choix si ça coince
@@ -31,7 +30,7 @@ Pour installer l'appli et recevoir les notifications, il faut l'ouvrir en **HTTP
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `PORT`, `HOST` | `8080`, `127.0.0.1` | Adresse d'écoute |
-| `DATA_DIR` | `./data` | `terraleur.db` (SQLite) : clés d'envoi, abonnements et trains à surveiller. À sauvegarder, à garder privé |
+| `DATA_DIR` | `./data` | `teraleur.db` (SQLite) : clés d'envoi, abonnements et trains à surveiller. À sauvegarder, à garder privé |
 | `CACHE_DIR` | `DATA_DIR` | Export des horaires, retéléchargeable |
 | `VAPID_SUBJECT` | adresse du dépôt | Contact transmis au service push |
 | `LEGAL_EDITOR`, `LEGAL_CONTACT`, `LEGAL_HOST` | vides | Mentions légales affichées par l'appli : éditeur, contact, hébergeur. `\n` pour aller à la ligne. À remplir avant d'ouvrir au public |
@@ -66,19 +65,19 @@ Les horaires sont gardés en mémoire sous forme compacte : compter environ 150 
 
 ## Sauvegarde
 
-Si `terraleur.db` est perdue, chaque téléphone doit réactiver ses alertes. Pour la copier sans arrêter le serveur :
+Si `teraleur.db` est perdue, chaque téléphone doit réactiver ses alertes. Pour la copier sans arrêter le serveur :
 
 ```sh
-docker exec terraleur node server/backup.js   # écrit et vérifie /data/backup/terraleur.db
+docker exec teraleur node server/backup.js   # écrit et vérifie /data/backup/teraleur.db
 ```
 
-C'est cette copie qu'il faut sauvegarder, pas la base en service. Pour restaurer : arrêter le conteneur, remettre la copie à la place de `terraleur.db` (supprimer un éventuel `terraleur.db-journal`, propriétaire uid 1000), redémarrer.
+C'est cette copie qu'il faut sauvegarder, pas la base en service. Pour restaurer : arrêter le conteneur, remettre la copie à la place de `teraleur.db` (supprimer un éventuel `teraleur.db-journal`, propriétaire uid 1000), redémarrer.
 
 L'ancien `state.json` est repris au premier démarrage, puis supprimé.
 
 ## Déploiement continu
 
-`main` ne change que par pull request. GitHub Actions teste, puis publie une image arm64 sur `ghcr.io/mtruel/terraleur` :
+`main` ne change que par pull request. GitHub Actions teste, puis publie une image arm64 sur `ghcr.io/mtruel/teraleur` :
 
 - `latest` à chaque merge dans `main` ;
 - `pr-<N>` à chaque push sur une PR de ce dépôt (pas d'un fork), supprimée à sa fermeture.
@@ -93,3 +92,7 @@ La SNCF retire les trains du temps réel une fois passés : le serveur relève l
 Tant qu'un train n'est pas dans le temps réel, l'appli affiche « Prévu » et non « À l'heure ».
 
 Police : [Inter](https://rsms.me/inter/), licence OFL (`public/inter-LICENSE.txt`).
+
+## Licence
+
+© 2026 mtruel. Code sous licence [AGPL-3.0](LICENSE) : tu peux l'utiliser, le modifier et le partager, à condition de publier tes modifications sous la même licence, y compris si tu en fais un service en ligne. Dans ce cas, fais pointer le lien « Code source » de l'appli vers ta version.

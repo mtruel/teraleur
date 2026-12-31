@@ -344,7 +344,7 @@ function viewSettings(t) {
   h += '<button class="btn" data-act="reconfig">Refaire la configuration</button>';
   if (installPrompt) h += '<button class="btn" data-act="install">Installer l’appli</button>';
   h += '<button class="btn" data-go="confidentialite">Confidentialité et mentions légales</button>';
-  return h + '<p class="credit">Données : <a href="https://transport.data.gouv.fr/datasets/horaires-sncf" rel="noreferrer">SNCF, via transport.data.gouv.fr</a> (licence ODbL).</p>';
+  return h + '<p class="credit">Données : <a href="https://transport.data.gouv.fr/datasets/horaires-sncf" rel="noreferrer">SNCF, via transport.data.gouv.fr</a> (licence ODbL). <a href="https://github.com/mtruel/teraleur" rel="noreferrer">Code source</a> (licence AGPL-3.0).</p>';
 }
 
 // --- Recherche ponctuelle -------------------------------------------------------------------------
