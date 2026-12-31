@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate as breathe, setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import * as webpush from 'web-push';
@@ -12,6 +12,7 @@ import { CHANGE, favDay } from '../public/trips.js';
 import { board, dayLegs, dayList } from './board.js';
 import { Timetable } from './gtfs.js';
 import { problems } from './health.js';
+import { networkOf } from './network.js';
 import { decide, payload, watch } from './notify.js';
 import { Platforms } from './platforms.js';
 import { Realtime } from './realtime.js';
@@ -42,13 +43,15 @@ const vapidDetails = {
 
 /** Envoie à un téléphone. Le contenu est chiffré pour lui seul. Renvoie vrai si l'envoi est accepté. */
 async function push(id, message) {
-  const { sub } = store.data.phones[id];
+  const { sub, sent } = store.data.phones[id];
   try {
     await webpush.sendNotification(sub, JSON.stringify(message), { vapidDetails, TTL: 1800, urgency: 'high', timeout: 15_000 });
     health.refusals = 0;
     return true;
   } catch (e) {
     if (e.statusCode === 404 || e.statusCode === 410) store.remove(id); // appli désinstallée ou abonnement renouvelé
+    // Jamais rien reçu : c'est l'abonnement qui est en cause, pas le service d'envoi. Rien à signaler sur /status.
+    else if (message.event === 'test' || !Object.keys(sent).length) console.warn('Envoi refusé à un téléphone jamais joint');
     else {
       console.warn('Envoi push refusé :', e.statusCode ?? e.message);
       health.refusals++; health.refusedAt = Date.now();
@@ -84,9 +87,12 @@ async function checkTrain(id, train, now) {
 
 async function checkAlerts(now = Date.now()) {
   store.purge(now);
-  await Promise.all(Object.entries(store.data.phones).map(async ([id, { trains }]) => {
-    for (const train of trains) await checkTrain(id, train, now).catch((e) => console.error('Vérification des alertes :', e));
-  }));
+  const checks = [];
+  for (const [id, { trains }] of Object.entries(store.data.phones)) {
+    checks.push((async () => { for (const train of trains) await checkTrain(id, train, now).catch((e) => console.error('Vérification des alertes :', e)); })());
+    await breathe(); // laisse passer les visiteurs entre deux téléphones
+  }
+  await Promise.all(checks);
 }
 
 async function alertLoop() {
@@ -140,7 +146,7 @@ function limitNew(req) {
   if (now !== hour) { newcomers = new Map(); hour = now; }
   const ip = req.headers['cf-connecting-ip']; // posé par Cloudflare ; absent en accès direct (LAN, VPN)
   if (!ip) return;
-  const who = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip, n = (newcomers.get(who) ?? 0) + 1;
+  const who = networkOf(ip), n = (newcomers.get(who) ?? 0) + 1;
   if (n > NEW_PER_HOUR) throw new HttpError(429, 'Trop de nouveaux téléphones depuis cette connexion, réessaie dans une heure');
   newcomers.set(who, n);
 }
@@ -235,7 +241,9 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000'); // ignoré par le navigateur en http
   try {
+    if (!URL.canParse(req.url, 'http://localhost')) throw new HttpError(400, 'Adresse invalide');
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthz') { res.writeHead(ready ? 200 : 503); return res.end(ready ? 'ok' : 'chargement'); }
     if (url.pathname === '/status') {

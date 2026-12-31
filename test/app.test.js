@@ -13,6 +13,7 @@ import { currentView, favDay, tripDay, viewJson } from '../public/trips.js';
 import { board, dayLegs, dayList, dayTrains } from '../server/board.js';
 import { platformKey, readPlatforms } from '../server/platforms.js';
 import { problems } from '../server/health.js';
+import { networkOf } from '../server/network.js';
 import { decide, payload, watch } from '../server/notify.js';
 import { decodeTrips, readAlerts, remember } from '../server/realtime.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
@@ -207,7 +208,7 @@ test('heures de Paris sur un téléphone réglé ailleurs', () => {
 });
 
 const wire = (t = trip()) => ({ id: t.id, from: A, to: B, fav: t.fav, change: 3, notif: t.notif });
-const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'p', auth: 'a' } });
+const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url'), auth: Buffer.alloc(16, 2).toString('base64url') } });
 const tmp = (state) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teraleur-'));
   if (state) fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
@@ -224,9 +225,36 @@ test('le serveur ne garde que les trains à surveiller', () => {
 
 test('abonnement : seulement vers un vrai service push', () => {
   assert.deepEqual(cleanSub({ ...sub(1), expirationTime: null }), sub(1));
-  for (const endpoint of ['http://fcm.googleapis.com/x', 'https://192.168.1.60/x', 'https://evilgoogleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'x']) {
+  for (const endpoint of ['http://fcm.googleapis.com/x', 'https://192.168.1.60/x', 'https://evilgoogleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'https://a@fcm.googleapis.com/x', 'https://storage.googleapis.com/x', 'https://www.google.com/x', ['https://fcm.googleapis.com/x'], 'x']) {
     assert.throws(() => cleanSub({ ...sub(1), endpoint }), /Abonnement/);
   }
+});
+
+test('abonnement : les services de chaque navigateur passent, les clés mal formées non', () => {
+  for (const host of ['fcm.googleapis.com', 'jmt17.google.com', 'updates.push.services.mozilla.com', 'wns2-par02p.notify.windows.com', 'web.push.apple.com']) assert.ok(cleanSub({ ...sub(1), endpoint: `https://${host}/x` }));
+  for (const keys of [undefined, { p256dh: 'x', auth: 'y' }, { ...sub(1).keys, auth: [sub(1).keys.auth] }]) assert.throws(() => cleanSub({ ...sub(1), keys }), /Abonnement/);
+});
+
+test('trajets : un champ du mauvais type est refusé, même s’il se lit comme un texte valide', () => {
+  for (const id of [undefined, null, ['aller'], "a');DROP TABLE phones;--", '__proto__']) assert.throws(() => cleanTrains([{ ...wire(), id }]), /Identifiant/);
+  assert.throws(() => cleanTrains([wire(trip({ pauseUntil: ['2027-01-01'] }))]), /pause/);
+  assert.throws(() => cleanTrains(Array.from({ length: 5 }, (_, i) => ({ ...wire(), id: `t${i}` }))), /Trajets/);
+});
+
+test('une connexion IPv6 compte une fois, quelle que soit l’écriture de l’adresse', () => {
+  assert.equal(networkOf('192.0.2.7'), '192.0.2.7');
+  assert.equal(networkOf('2001:db8::1'), networkOf('2001:0DB8:0:0:ffff:1:2:3'));
+  assert.equal(networkOf('2001:db8:1:2200::1'), networkOf('2001:db8:1:22ff:9::'));
+  assert.notEqual(networkOf('2001:db8:1:2200::1'), networkOf('2001:db8:1:2300::1'));
+});
+
+test('serveur plein : un téléphone muet depuis une semaine cède sa place, pas les autres', () => {
+  const st = new Store(tmp()), day = 86_400_000;
+  for (let i = 0; i < 500; i++) st.put(hashOf(`${i}`), sub(i), [wire()], i ? 6 * day : 0);
+  assert.equal(st.put(hashOf('a'), sub('a'), [wire()], 7 * day), false);
+  assert.equal(st.put(hashOf('a'), sub('a'), [wire()], 8 * day), true);
+  assert.equal(st.data.phones[hashOf('0')], undefined);
+  assert.equal(st.put(hashOf('b'), sub('b'), [wire()], 8 * day), false);
 });
 
 test('mentions légales : ce qui manque se voit, et le texte du serveur ne peut pas injecter de HTML', () => {

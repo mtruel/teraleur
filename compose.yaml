@@ -5,5 +5,11 @@ services:
     container_name: teraleur
     restart: unless-stopped
     mem_limit: 512m
+    # Si l'appli était piratée : aucun privilège à gagner, rien à modifier hors de /data et /tmp.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    pids_limit: 100
     ports: ["127.0.0.1:8080:8080"]
     volumes: ["./data:/data"] # doit appartenir à l'uid 1000
