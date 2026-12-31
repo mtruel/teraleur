@@ -15,6 +15,7 @@ import { problems } from './health.js';
 import { decide, payload, watch } from './notify.js';
 import { Platforms } from './platforms.js';
 import { Realtime } from './realtime.js';
+import { Stats, cleanCounts, statsPage } from './stats.js';
 import { Store, cleanSub, cleanTrains, hashOf } from './store.js';
 
 const PORT = +(process.env.PORT || 8080);
@@ -24,6 +25,7 @@ const CACHE = process.env.CACHE_DIR || DATA; // export SNCF, retéléchargeable
 const PUBLIC = path.resolve(import.meta.dirname, '../public');
 
 const store = new Store(DATA);
+const stats = new Stats(store.db);
 const timetable = new Timetable(CACHE);
 const realtime = new Realtime();
 const platforms = new Platforms();
@@ -46,11 +48,13 @@ async function push(id, message) {
   try {
     await webpush.sendNotification(sub, JSON.stringify(message), { vapidDetails, TTL: 1800, urgency: 'high', timeout: 15_000 });
     health.refusals = 0;
+    stats.add('sent');
     return true;
   } catch (e) {
     if (e.statusCode === 404 || e.statusCode === 410) store.remove(id); // appli désinstallée ou abonnement renouvelé
     else {
       console.warn('Envoi push refusé :', e.statusCode ?? e.message);
+      stats.add('failed');
       health.refusals++; health.refusedAt = Date.now();
     }
     return false;
@@ -89,8 +93,14 @@ async function checkAlerts(now = Date.now()) {
   }));
 }
 
+const saveStats = () => {
+  try { stats.flush(Object.keys(store.data.phones).length); }
+  catch (e) { console.error('Statistiques :', e.message); } // jamais au détriment des alertes
+};
+
 async function alertLoop() {
   for (;;) {
+    saveStats();
     await realtime.follow();
     if (ready) await checkAlerts().then(() => { health.loop = Date.now(); }, (e) => console.error('Vérification des alertes :', e));
     await sleep(MIN);
@@ -178,6 +188,12 @@ function getTrains(from, to, change) {
 
 async function api(req, url) {
   if (req.method === 'GET' && url.pathname === '/api/legal') return legal;
+  if (req.method === 'POST' && url.pathname === '/api/count') {
+    let names;
+    try { names = cleanCounts(await body(req)); } catch (e) { throw e.status ? e : new HttpError(400, e.message); }
+    for (const name of names) stats.add(name);
+    return {};
+  }
   if (!ready) throw new HttpError(503, 'Chargement des horaires SNCF, encore quelques secondes');
   const q = (name) => url.searchParams.get(name) || '';
   switch (`${req.method} ${url.pathname}`) {
@@ -255,7 +271,22 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => console.log(`TERaleur écoute sur http://${HOST}:${PORT}`));
+
+// Statistiques : sur un port à part, jamais publié sur Internet. L'adresse publique n'y mène pas.
+if (process.env.STATS_PORT) {
+  http.createServer((req, res) => {
+    // Une requête passée par Cloudflare n'a rien à faire ici : le tunnel serait mal réglé.
+    if (req.headers['cf-connecting-ip'] || req.method !== 'GET' || req.url !== '/') { res.writeHead(404); return res.end(); }
+    try {
+      saveStats();
+      const html = statsPage(stats.read());
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
+      res.end(html);
+    } catch (e) { console.error('Statistiques :', e); res.writeHead(500); res.end(); }
+  }).listen(+process.env.STATS_PORT, HOST, () => console.log(`Statistiques sur http://${HOST}:${process.env.STATS_PORT}`));
+}
+
 // Les écritures sont synchrones : on peut s'arrêter tout de suite.
-for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { saveStats(); process.exit(0); });
 timetableLoop();
 alertLoop();

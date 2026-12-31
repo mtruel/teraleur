@@ -1,6 +1,6 @@
 import { viewPrivacy } from './privacy.js';
 import { nextAt, nextRides } from './search.js';
-import { hhmm } from './time.js';
+import { dayOf, hhmm } from './time.js';
 import { CHANGE, MARGIN, currentView, viewJson } from './trips.js';
 
 const svg = (d, extra = '') => `<svg class="i" viewBox="0 0 24 24" ${extra || 'aria-hidden="true"'}>${d}</svg>`;
@@ -93,7 +93,29 @@ function compute(now = Date.now()) {
   return { trips, updatedAt: got[0].updatedAt, fresh: got.every((b) => b.fresh) };
 }
 
+// Statistiques : le serveur n'additionne que des totaux. Ce qui évite de compter deux fois reste ici.
+const count = (...names) => call('POST', 'count', names);
+const PAUSE = 30 * 60_000; // au-delà, revenir dans l'appli est une nouvelle ouverture
+const installedApp = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+
+function countVisit() {
+  if (document.hidden) return;
+  const now = Date.now(), day = dayOf(now), last = load('visit') ?? {}, app = installedApp();
+  const names = [now - (last.at ?? 0) > PAUSE && 'open', last.day !== day && 'device', app && last.app !== day && 'app'].filter(Boolean);
+  save('visit', { at: now, day, app: app ? day : last.app });
+  if (names.length) count(...names).catch(() => save('visit', last)); // hors ligne : nouvel essai dans une minute
+  if (app) countInstall();
+}
+
+/** Une fois par appareil : à l'installation (Chrome), sinon à la première ouverture depuis l'écran d'accueil (iPhone). */
+function countInstall() {
+  if (load('installed')) return;
+  save('installed', true);
+  count('install').catch(() => localStorage.removeItem('installed'));
+}
+
 async function refresh() {
+  countVisit();
   const asked = config;
   try {
     if (!asked) { vapid = (await call('GET', 'key')).vapid; offline = false; waiting = null; }
@@ -353,6 +375,7 @@ const samePair = (a, b) => a?.[0]?.uic === b?.[0]?.uic && a?.[1]?.uic === b?.[1]
 
 /** Repart de la dernière recherche, sinon du prochain trajet habituel. Toujours « maintenant ». */
 function openSearch() {
+  count('search').catch(() => {});
   const t = tripOf(S.trips[0].id);
   search = { stations: load('search') ?? [t.from, t.to], at: null, direct: !!load('searchDirect'), board: null, error: null };
   loadSearch();
@@ -638,7 +661,7 @@ document.addEventListener('input', (e) => {
 });
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; tick(); });
-window.addEventListener('appinstalled', () => { installPrompt = null; tick(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; countInstall(); tick(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
 

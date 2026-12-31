@@ -15,6 +15,7 @@ import { platformKey, readPlatforms } from '../server/platforms.js';
 import { problems } from '../server/health.js';
 import { decide, payload, watch } from '../server/notify.js';
 import { decodeTrips, readAlerts, remember } from '../server/realtime.js';
+import { Stats, cleanCounts, scale, statsPage } from '../server/stats.js';
 import { Store, cleanSub, cleanTrains, hashOf } from '../server/store.js';
 
 const A = '87000001', B = '87000002', DAY = '20270105'; // un mardi
@@ -478,4 +479,26 @@ test('surveillance : ce qui ne va plus alors que le serveur répond', () => {
   assert.deepEqual(seen({ refusals: 2, refusedAt: now - min }), [], 'un refus isolé est réessayé');
   assert.deepEqual(seen({ refusals: 9, refusedAt: now - 61 * min }), [], 'refus ancien');
   assert.deepEqual(seen({ started: now - min, realtime: 0, loop: 0 }), [], 'le serveur vient de démarrer');
+});
+
+test('statistiques : des totaux par jour, gardés 25 mois', () => {
+  const dir = tmp(), s = new Stats(new Store(dir).db), now = at(12, 0);
+  s.add('open', now); s.add('open', now); s.flush(3, now);
+  s.add('open', now); s.flush(2, now); // s'ajoute, et le dernier nombre d'inscrits reste
+  s.add('install', at(12, 0, '20270106')); s.flush(2, at(12, 0, '20270106'));
+  const days = new Stats(new Store(dir).db).read();
+  assert.deepEqual(days, { 20270105: { open: 3, subs: 2 }, 20270106: { install: 1, subs: 2 } });
+  s.flush(0, now + 800 * 86_400_000);
+  assert.equal(Object.keys(s.read()).length, 1);
+});
+
+test('statistiques : un téléphone ne peut signaler que les compteurs prévus', () => {
+  assert.deepEqual(cleanCounts(['open', 'device']), ['open', 'device']);
+  for (const bad of [null, [], ['sent'], ['open', 'open'], [['open']], 'open', ['<b>']]) assert.throws(() => cleanCounts(bad), /Compteurs/);
+});
+
+test('statistiques : la page tient sans données, et l’échelle est ronde', () => {
+  assert.match(statsPage({}, at(12, 0)), /Installations/);
+  assert.match(statsPage({ [DAY]: { open: 1234 } }, at(12, 0)), /1\s234/);
+  assert.deepEqual([0, 3, 6, 10, 11, 480].map(scale), [5, 5, 10, 10, 20, 500]);
 });

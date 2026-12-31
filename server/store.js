@@ -1,5 +1,6 @@
 // État du serveur dans une base SQLite : clés d'envoi, et pour chaque téléphone l'abonnement push,
 // les trains à surveiller et les alertes déjà envoyées. Ni compte, ni nom, ni temps de trajet.
+// La même base contient les totaux de server/stats.js.
 // Tout est lu en mémoire au démarrage ; ensuite, chaque changement n'écrit que la ligne du téléphone concerné.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
