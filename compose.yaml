@@ -12,4 +12,5 @@ services:
     tmpfs: ["/tmp:size=64m"]
     pids_limit: 100
     ports: ["127.0.0.1:8080:8080"]
+    # environment: { STATS_PORT: 8081 } # page de statistiques, à ne jamais publier sur Internet (voir README)
     volumes: ["./data:/data"] # doit appartenir à l'uid 1000
