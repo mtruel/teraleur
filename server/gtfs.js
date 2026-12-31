@@ -72,6 +72,7 @@ const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().repl
 const own = (str) => Buffer.from(str).toString();
 
 const NO_PICKUP = 1, NO_DROP = 2, CAR = 4;
+const KEPT = 40;    // recherches gardées : parcourir tous les horaires est ce qui coûte le plus au serveur
 const MAX_VIAS = 3; // gares de changement gardées, les plus rapides d'abord
 
 /** Jours de circulation d'un service : un bit par jour. Même usage qu'un Set de "YYYYMMDD". */
@@ -133,6 +134,7 @@ export class Timetable {
     this.zip = path.join(dir, 'sncf-gtfs.zip');
     this.stations = new Map();
     this.index = null;
+    this.recent = new Map(); // « gare-gare » → résultat de routes(), la plus ancienne d'abord
     this.at = 0; // heure (ms) du téléchargement de l'export en service
   }
 
@@ -169,6 +171,7 @@ export class Timetable {
     if (!index.trip.length) throw new Error('GTFS : aucun train trouvé');
     this.stations = stations;
     this.index = index;
+    this.recent.clear();
     this.at = fs.statSync(file).mtimeMs;
   }
 
@@ -188,6 +191,14 @@ export class Timetable {
    * `vias` : les gares où changer, [{uic, name, first, second}], sans les trains qui font déjà tout le trajet.
    */
   routes(from, to) {
+    const key = `${from}-${to}`, found = this.recent.get(key) ?? this.#routes(from, to);
+    this.recent.delete(key);
+    this.recent.set(key, found);
+    if (this.recent.size > KEPT) this.recent.delete(this.recent.keys().next().value);
+    return found;
+  }
+
+  #routes(from, to) {
     const x = this.index, a = x.stops.get(from), b = x.stops.get(to), direct = [], firsts = [], seconds = [];
     if (a === undefined || b === undefined || a === b) return { direct, vias: [] };
     const { trip, stop, dep, arr, flags } = x, n = stop.length;

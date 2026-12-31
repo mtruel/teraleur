@@ -1,5 +1,7 @@
 name: ci
 on:
+  schedule:
+    - cron: '23 2 * * 0' # chaque dimanche : reconstruit l'image avec les correctifs de Node et d'Alpine
   pull_request:
   workflow_dispatch:
   push:
@@ -16,6 +18,15 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+
+  # À part : une faille publiée ne doit pas empêcher de livrer un correctif. GitHub prévient par e-mail si ça échoue.
+  audit:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm audit --omit=dev --audit-level=high
 
   # Publie l'image que le serveur va chercher : `latest` pour main, `pr-<N>` pour l'aperçu d'une PR.
   # Une PR venue d'un fork est construite, mais jamais publiée : elle ne doit pas tourner sur le serveur.

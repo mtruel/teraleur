@@ -11,6 +11,7 @@ import { CHANGE } from '../public/trips.js';
 export const DB_FILE = 'teraleur.db';
 const MAX_PHONES = 500;
 const IDLE_DAYS = 90; // un téléphone qui n'a ni ouvert l'appli ni affiché de notification depuis est oublié
+const SILENT_DAYS = 7; // serveur plein : un téléphone muet depuis plus longtemps cède sa place
 
 export const hashOf = (secret) => crypto.createHash('sha256').update(secret).digest('hex');
 
@@ -71,10 +72,18 @@ export class Store {
     // Même appareil sous un autre secret (données effacées, ou version précédente de l'appli) : on le remplace.
     const same = Object.keys(phones).find((k) => phones[k].sub.endpoint === sub.endpoint);
     const sent = (phones[id] ?? phones[same])?.sent ?? {};
-    if (!phones[id] && !same && Object.keys(phones).length >= MAX_PHONES) return false;
+    if (!phones[id] && !same && Object.keys(phones).length >= MAX_PHONES && !this.makeRoom(now)) return false;
     phones[id] = { sub, trains, sent, seen: now };
     this.save(id);
     if (same && same !== id) this.remove(same); // après l'ajout : une coupure entre les deux ne perd rien
+    return true;
+  }
+
+  /** Une appli utilisée se signale chaque jour ou presque : on oublie la plus silencieuse, si elle l'est depuis assez longtemps. */
+  makeRoom(now) {
+    const [id, { seen }] = Object.entries(this.data.phones).reduce((a, b) => (b[1].seen < a[1].seen ? b : a));
+    if (now - seen <= SILENT_DAYS * 86_400_000) return false;
+    this.remove(id);
     return true;
   }
 
@@ -105,17 +114,19 @@ const int = (v, lo, hi, what) => {
   return v;
 };
 
+const MAX_TRAINS = 4; // l'appli en envoie deux : l'aller et le retour
+
 /** Ne garde que les champs utiles à la surveillance, et lève une erreur lisible sinon. */
 export function cleanTrains(input) {
-  if (!Array.isArray(input) || !input.length || input.length > 10) throw new Error('Trajets invalides');
+  if (!Array.isArray(input) || !input.length || input.length > MAX_TRAINS) throw new Error('Trajets invalides');
   const ids = new Set();
   return input.map((t) => {
-    if (!/^[a-z0-9-]{1,20}$/.test(t?.id) || ids.has(t.id)) throw new Error('Identifiant de trajet invalide');
+    if (typeof t?.id !== 'string' || !/^[a-z0-9-]{1,20}$/.test(t.id) || ids.has(t.id)) throw new Error('Identifiant de trajet invalide');
     ids.add(t.id);
     const n = t.notif ?? {};
     if (![t.from, t.to].every((s) => typeof s === 'string' && /^\d{8}$/.test(s)) || t.from === t.to) throw new Error('Gares invalides');
     if (!Array.isArray(n.days) || n.days.length !== 7) throw new Error('Jours invalides');
-    if (n.pauseUntil && !/^\d{4}-\d\d-\d\d$/.test(n.pauseUntil)) throw new Error('Date de pause invalide');
+    if (n.pauseUntil && (typeof n.pauseUntil !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(n.pauseUntil))) throw new Error('Date de pause invalide');
     if (t.via && (!/^\d{8}$/.test(t.via.uic) || typeof t.via.uic !== 'string' || [t.from, t.to].includes(t.via.uic))) throw new Error('Gare de correspondance invalide');
     return {
       id: t.id, from: t.from, to: t.to, fav: int(t.fav, 0, 1439, 'Horaire'), ...(t.via && { via: { uic: t.via.uic, dep: int(t.via.dep, 0, 1439, 'Horaire') } }), change: int(t.change ?? CHANGE, 1, 45, 'Temps de correspondance'),
@@ -128,12 +139,13 @@ export function cleanTrains(input) {
 }
 
 // Le serveur écrit à l'adresse donnée par le téléphone : on n'accepte que les services push des navigateurs.
-const PUSH_HOSTS = /(^|\.)(googleapis\.com|google\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/;
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|jmt17\.google\.com|([\w-]+\.)*(push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com))$/;
 
 export function cleanSub(s) {
   let url;
   try { url = new URL(s.endpoint); } catch { throw new Error('Abonnement invalide'); }
-  const key = (k) => typeof k === 'string' && k.length < 200 && k;
-  if (url.protocol !== 'https:' || url.port || !PUSH_HOSTS.test(url.hostname) || s.endpoint.length > 1000 || !key(s.keys?.p256dh) || !key(s.keys?.auth)) throw new Error('Abonnement invalide');
+  // Tailles fixées par la norme (RFC 8291) : une clé mal formée ferait échouer chaque envoi.
+  const key = (k, bytes) => typeof k === 'string' && k.length < 200 && Buffer.from(k, 'base64url').length === bytes;
+  if (typeof s.endpoint !== 'string' || s.endpoint.length > 1000 || url.protocol !== 'https:' || url.port || url.username || !PUSH_HOSTS.test(url.hostname) || !key(s.keys?.p256dh, 65) || !key(s.keys?.auth, 16)) throw new Error('Abonnement invalide');
   return { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } };
 }

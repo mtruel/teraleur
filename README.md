@@ -79,7 +79,7 @@ L'ancien `state.json` est repris au premier démarrage, puis supprimé.
 
 `main` ne change que par pull request. GitHub Actions teste, puis publie une image arm64 sur `ghcr.io/mtruel/teraleur` :
 
-- `latest` à chaque merge dans `main` ;
+- `latest` à chaque merge dans `main`, et chaque dimanche pour prendre les correctifs de sécurité de Node et d'Alpine ;
 - `pr-<N>` à chaque push sur une PR de ce dépôt (pas d'un fork), supprimée à sa fermeture.
 
 Le serveur relève ces images et relance les conteneurs avec Docker Compose. La variable de dépôt `PREVIEW_URL`, avec `{number}` à la place du numéro, ajoute le lien de l'aperçu sur la PR.
